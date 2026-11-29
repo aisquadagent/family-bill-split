@@ -437,15 +437,28 @@ var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZ
   // Home: the organiser loads a receipt and gets a link to share
   // =================================================================
   function startHome() {
-    var pin = stored("split-pin") || "", bills = null, homeMsg = "", working = false, created = null, famText = "", copyBox = null;
+    // Anyone sees the recent bills. Only the organiser (PIN) can load receipts, because that spends API credit.
+    var pin = "", organiser = false, showPin = false, pinMsg = "", checking = false;
+    var bills = null, loadErr = "", homeMsg = "", working = false, created = null, famText = "", copyBox = null;
 
     function load() {
-      call("listBills", [pin]).then(function (list) {
-        bills = list; store("split-pin", pin);
+      call("listRecentBills", []).then(function (list) {
+        bills = list; loadErr = "";
         if (!famText && list[0] && list[0].families) famText = list[0].families.join(", ");
-        homeMsg = ""; render();
-      }, function (e) { bills = null; homeMsg = errText(e); store("split-pin", null); render(); });
+        render();
+      }, function (e) { loadErr = errText(e); render(); });
     }
+    function signIn(p, quiet) {
+      checking = true; pinMsg = ""; render();
+      call("listBills", [p]).then(function (list) {
+        checking = false; organiser = true; showPin = false; pin = p; store("split-pin", p); bills = list; render();
+      }, function (e) {
+        checking = false; store("split-pin", null);
+        if (!quiet) pinMsg = errText(e);
+        render();
+      });
+    }
+    function signOut() { organiser = false; pin = ""; showPin = false; pinMsg = ""; created = null; homeMsg = ""; store("split-pin", null); render(); }
     function names() { return famText.split(",").map(function (s) { return s.trim(); }).filter(Boolean); }
     function readB64(file) {
       return new Promise(function (resolve, reject) {
@@ -493,17 +506,36 @@ var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZ
       var head = el("header", { class: "head" },
         el("div", { class: "eyebrow", text: "Family Dinner Split" }),
         el("h1", { text: "Split a restaurant bill between families" }),
-        el("p", { class: "muted", text: "Drop in a photo of the receipt, share the link, and each family ticks what they had. Totals work themselves out." }));
+        el("p", { class: "muted", text: organiser ? "Drop in a photo of the receipt, share the link, and each family ticks what they had. Totals work themselves out." : "Open your dinner below and tick what your family had. Totals work themselves out." }));
 
-      if (!bills) {
-        var pinInput;
-        var go = function () { pin = pinInput.value.trim(); if (!pin) { pinInput.focus(); return; } homeMsg = "Checking…"; render(); load(); };
-        pinInput = el("input", { id: "pin", type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Organiser PIN", value: pin, onkeydown: function (e) { if (e.key === "Enter") go(); } });
-        app.replaceChildren(head, el("section", { class: "panel", "aria-label": "Organiser sign-in" },
-          el("p", { text: "Got a bill link from the group? Open that link instead. This page is for the person loading receipts." }),
-          el("div", { class: "row" }, el("div", { class: "grow" }, pinInput), el("button", { class: "btn primary", type: "button", onclick: go }, "Open")),
-          homeMsg ? el("p", { class: homeMsg === "Checking…" ? "muted" : "notice bad", text: homeMsg }) : null));
-        if (pin && !homeMsg) { homeMsg = "Checking…"; render(); load(); }
+      var list = el("section", { class: "panel", "aria-labelledby": "list-h" },
+        el("h2", { id: "list-h", text: "Bills" }),
+        loadErr ? el("div", null, el("p", { class: "notice bad", text: loadErr }), el("button", { class: "btn", type: "button", onclick: function () { loadErr = ""; render(); load(); } }, "Try again"))
+          : !bills ? el("p", { class: "muted", text: "Loading bills…" })
+          : !bills.length ? el("p", { class: "muted", text: "No bills yet." })
+          : el("div", { class: "bills" }, bills.map(function (b) {
+              return el("div", { class: "bill-row" },
+                el("div", null, el("div", { style: "font-weight:500;overflow-wrap:anywhere", text: b.restaurant || "Untitled bill" }), el("div", { class: "muted", style: "font-size:.82rem", text: [b.date, b.families && b.families.length ? b.families.join(", ") : ""].filter(Boolean).join(" · ") })),
+                el("div", { class: "row", style: "flex-wrap:nowrap" }, el("span", { class: "amt", text: money(cents(b.total)) }), el("a", { class: "btn primary", href: billUrl(b.id), target: "_top" }, "Open")));
+            })));
+
+      if (!organiser) {
+        var orgPanel;
+        if (!showPin) {
+          orgPanel = el("div", { class: "row", style: "justify-content:center" },
+            el("button", { class: "btn", type: "button", onclick: function () { showPin = true; pinMsg = ""; render(); var i = document.getElementById("pin"); if (i) i.focus(); } }, "Organiser: load a new receipt"));
+        } else {
+          var pinInput;
+          var go = function () { var p = pinInput.value.trim(); if (!p) { pinInput.focus(); return; } signIn(p, false); };
+          pinInput = el("input", { id: "pin", type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Organiser PIN", onkeydown: function (e) { if (e.key === "Enter") go(); } });
+          orgPanel = el("section", { class: "panel", "aria-label": "Organiser sign-in" },
+            el("p", { class: "muted", style: "font-size:.88rem", text: "Only for the person loading receipts. Families don't need a PIN." }),
+            el("div", { class: "row" }, el("div", { class: "grow" }, pinInput),
+              el("button", { class: "btn primary", type: "button", disabled: checking, onclick: go }, checking ? "Checking…" : "Sign in"),
+              el("button", { class: "btn", type: "button", onclick: function () { showPin = false; pinMsg = ""; render(); } }, "Cancel")),
+            pinMsg ? el("p", { class: "notice bad", text: pinMsg }) : null);
+        }
+        app.replaceChildren(head, list, orgPanel);
         return;
       }
 
@@ -526,7 +558,8 @@ var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZ
       }
 
       var newBill = el("section", { class: "panel", "aria-labelledby": "new-h" },
-        el("h2", { id: "new-h", text: "New bill" }),
+        el("div", { class: "row", style: "justify-content:space-between" }, el("h2", { id: "new-h", text: "New bill" }),
+          el("button", { class: "btn", type: "button", onclick: signOut }, "Sign out organiser")),
         el("label", { class: "lbl" }, "Families at the table (comma separated, change any time later)",
           el("input", { id: "fams", value: famText, placeholder: "Daniel, Iman, Siyavash", oninput: function (e) { famText = e.target.value; } })),
         drop,
@@ -534,18 +567,12 @@ var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZ
         homeMsg ? el("p", { class: working ? "muted" : "notice", text: homeMsg }) : null,
         createdCard, copyBox ? fallbackBox(copyBox) : null);
 
-      var list = el("section", { class: "panel", "aria-labelledby": "list-h" },
-        el("div", { class: "row", style: "justify-content:space-between" }, el("h2", { id: "list-h", text: "Bills" }),
-          el("button", { class: "btn", type: "button", onclick: function () { pin = ""; bills = null; store("split-pin", null); homeMsg = ""; render(); } }, "Lock")),
-        el("div", { class: "bills" }, bills.map(function (b) {
-          return el("div", { class: "bill-row" },
-            el("div", null, el("div", { style: "font-weight:500;overflow-wrap:anywhere", text: b.restaurant || "Untitled bill" }), el("div", { class: "muted", style: "font-size:.82rem", text: [b.date, b.families && b.families.length ? b.families.join(", ") : ""].filter(Boolean).join(" · ") })),
-            el("div", { class: "row", style: "flex-wrap:nowrap" }, el("span", { class: "amt", text: money(cents(b.total)) }), el("a", { class: "btn", href: billUrl(b.id), target: "_top" }, "Open")));
-        })));
-
       app.replaceChildren(head, newBill, list);
     }
     render();
+    load();
+    var savedPin = stored("split-pin");
+    if (savedPin) signIn(savedPin, true);
   }
 
   if (BILL_ID) startBill(); else startHome();
