@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Family Dinner Split</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_top">
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one narrow column like a long receipt; summary first, items to tick, then each family's breakdown. */
+:root {
+  --bg: #f6f5f1; --surface: #ffffff; --ink: #1d2320; --muted: #5f6a64; --line: #dfe2dc;
+  --accent: #2f6b4f; --accent-ink: #ffffff; --warn: #a3610b; --warn-bg: #fbf0dc; --good: #23704a; --good-bg: #e2f2e8; --bad: #b3261e; --bad-bg: #fbe4e1;
+  --f0: #2f6b4f; --f1: #b0452c; --f2: #3557a6; --f3: #8a5a00; --f4: #7b3f98; --f5: #0f7a83; --f6: #9c2f6b; --f7: #4f6b1f;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #131614; --surface: #1c211e; --ink: #e8ece9; --muted: #9aa59f; --line: #2e3531;
+  --accent: #6cc49a; --accent-ink: #0f1a14; --warn: #f0b45a; --warn-bg: #3a2c14; --good: #7fd6a6; --good-bg: #183324; --bad: #ff8a80; --bad-bg: #3d1a17;
+  --f0: #6cc49a; --f1: #f08a6e; --f2: #8fb0ff; --f3: #e7b54d; --f4: #c99be3; --f5: #5fd0d8; --f6: #f08cc0; --f7: #b5d67a; color-scheme: dark } }
+* { box-sizing: border-box }
+html, body { margin: 0 }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+#app { max-width: 680px; margin: 0 auto; padding-block: 24px 64px; display: grid; gap: 28px }
+h1, h2 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.15 }
+h1 { font-size: 2rem; font-weight: 700 }
+h2 { font-size: 1.2rem; font-weight: 700 }
+p { margin: 0 }
+a { color: var(--accent) }
+.eyebrow { font: 500 0.72rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted) }
+.amt { font-family: var(--mono); font-variant-numeric: tabular-nums }
+.muted { color: var(--muted) }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+button:disabled { cursor: default }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+
+.head { display: grid; gap: 14px }
+.head-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px }
+.head-top > div { min-width: 0 }
+.total { text-align: right }
+.total .amt { font-size: 1.9rem; font-weight: 500; display: block; line-height: 1.1 }
+.status { padding: 10px 12px; border-radius: 10px; font-weight: 500; font-size: 0.92rem }
+.status.warn { background: var(--warn-bg); color: var(--warn) }
+.status.good { background: var(--good-bg); color: var(--good) }
+.status.bad { background: var(--bad-bg); color: var(--bad) }
+.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden }
+.bar > i { display: block; height: 100%; background: var(--accent); transition: width .3s }
+.save { font-size: 0.82rem; color: var(--muted); min-height: 1.2em }
+
+.fams { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px }
+.fam { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--fc); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0 }
+.fam .nm { font-weight: 600; overflow-wrap: anywhere }
+.fam .amt { font-size: 1.25rem }
+.fam .sub { font-size: 0.8rem; color: var(--muted) }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 14px }
+.panel fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0 }
+.panel legend { font: 500 0.72rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px }
+.panel input, .panel select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; min-width: 0; width: 100% }
+
+.items { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+.items-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px dashed var(--line); flex-wrap: wrap }
+.item { padding: 12px 16px; border-bottom: 1px dashed var(--line); display: grid; gap: 8px; border-left: 4px solid transparent }
+.item:last-child { border-bottom: 0 }
+.item.open { border-left-color: var(--warn) }
+.item.portion { padding-left: 32px }
+.item.done { background: color-mix(in srgb, var(--line) 40%, var(--surface)) }
+.item.done .item-name, .item.done .amt, .group.done .item-name, .group.done .amt { color: var(--muted) }
+.item.done .chip:not([aria-pressed="true"]) { opacity: .45 }
+.group { padding: 12px 16px 6px; border-bottom: 1px dashed var(--line); display: grid; gap: 2px }
+.item-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline }
+.item-top > div { min-width: 0 }
+.item-name { font-weight: 500; overflow-wrap: anywhere }
+.qty { font: 500 0.78rem var(--mono); color: var(--muted); margin-left: 6px }
+.note { font-size: 0.8rem; color: var(--muted) }
+.tick { color: var(--good); font-weight: 600 }
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { border: 1.5px solid var(--fc); background: transparent; color: var(--fc); border-radius: 999px; padding: 4px 12px; font-size: 0.85rem; font-weight: 500; min-height: 34px }
+.chip[aria-pressed="true"] { background: var(--fc); color: var(--surface) }
+.chip.alt { --fc: var(--muted); border-style: dashed }
+.split { font-size: 0.8rem; color: var(--muted) }
+.open-tag { font: 500 0.7rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--warn) }
+
+.cards { display: grid; gap: 12px }
+.card { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--fc); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px }
+.card-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap }
+.card-top .amt { font-size: 1.3rem }
+.owes { font-size: 0.88rem; font-weight: 500; color: var(--fc) }
+.lines { display: grid; gap: 4px; font-size: 0.88rem }
+.line { display: flex; justify-content: space-between; gap: 12px }
+.line > span:first-child { min-width: 0; overflow-wrap: anywhere }
+
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 14px; font-weight: 500; min-height: 40px; text-decoration: none; color: var(--ink); display: inline-flex; align-items: center }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
+.btn.danger { color: var(--bad); border-color: var(--bad) }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.grow { flex: 1; min-width: 0 }
+.notice { font-size: 0.88rem; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px }
+.notice.bad { color: var(--bad); border-color: var(--bad) }
+.linkbox { font: 0.85rem var(--mono) }
+.grid-det { display: grid; grid-template-columns: 2fr 1.4fr 1fr; gap: 8px }
+.grid-item { display: grid; grid-template-columns: minmax(0, 3fr) 56px 84px 36px; gap: 6px; align-items: center }
+.grid-fam { display: grid; grid-template-columns: 14px minmax(0, 1fr) 36px; gap: 8px; align-items: center }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--fc) }
+.x { border: 1px solid var(--line); background: transparent; border-radius: 6px; height: 34px; color: var(--muted) }
+label.lbl { font-size: 0.78rem; color: var(--muted); display: grid; gap: 2px }
+
+.drop { border: 2px dashed var(--line); border-radius: 12px; padding: 28px 16px; text-align: center; display: grid; gap: 10px; justify-items: center; background: var(--bg) }
+.drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bg)) }
+.bills { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
+.bill-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px dashed var(--line); background: var(--surface) }
+.bill-row:last-child { border-bottom: 0 }
+.bill-row > div { min-width: 0 }
+@media (max-width: 480px) { .grid-det { grid-template-columns: 1fr 1fr } .grid-det > :first-child { grid-column: 1 / -1 } h1 { font-size: 1.6rem } .total { text-align: left } }
+@media (prefers-reduced-motion: reduce) { .bar > i { transition: none } }
+</style>
+</head>
+<body>
+<div id="app"><p class="muted">Loading…</p></div>
+<script>
+var BILL_ID = (function () { var m = /[?&]bill=([a-z0-9]{6,20})(?:&|$)/.exec(location.search); return m ? m[1] : ""; })();
+var APP_URL = "https://aisquadagent.github.io/family-bill-split/";
+var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZkNmaQfOzqhf_ojH4vw4UKqUqdcli_CzTL-VNIHVaXd/exec";
+(function () {
+  var app = document.getElementById("app");
+
+  // ---------- helpers ----------
+  function el(tag, props) {
+    var n = document.createElement(tag);
+    props = props || {};
+    Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k === "style") n.setAttribute("style", v);
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
+      else if (v === true) n.setAttribute(k, "");
+      else if (v !== false && v != null) n.setAttribute(k, v);
+    });
+    for (var i = 2; i < arguments.length; i++) add(n, arguments[i]);
+    return n;
+  }
+  function add(n, c) {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) { c.forEach(function (x) { add(n, x); }); return; }
+    n.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  function cents(n) { return Math.round((Number(n) || 0) * 100); }
+  function money(c) { return (c < 0 ? "-$" : "$") + (Math.abs(c) / 100).toFixed(2); }
+  function fc(f) { return "--fc: var(--f" + ((f && f.c) || 0) % 8 + ")"; }
+  // On the public page, talk to the Apps Script API with plain fetch and no cookies, so Google sign-ins never get in the way.
+  function call(fn, args) {
+    if (API_URL) {
+      return fetch(API_URL, { method: "POST", credentials: "omit", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn: fn, args: args || [] }) })
+        .then(function (r) { if (!r.ok) throw new Error("The server didn't answer (" + r.status + "). Try again."); return r.json(); },
+              function () { throw new Error("No connection to the server. Check your internet and try again."); })
+        .then(function (d) { if (!d || !d.ok) throw new Error((d && d.error) || "Something went wrong. Try again."); return d.result; });
+    }
+    return new Promise(function (resolve, reject) {
+      var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+      r[fn].apply(r, args || []);
+    });
+  }
+  function errText(e) { return String(e && e.message ? e.message : e).replace(/^(Exception|Error):\s*/, ""); }
+  function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+  function stored(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function billUrl(id) { return APP_URL + "?bill=" + id; }
+
+  // Copy text; where the browser blocks it, show the text selected so it can be copied by hand.
+  function copyText(text, onDone, onFail) {
+    try { navigator.clipboard.writeText(text).then(onDone, onFail); } catch (e) { onFail(); }
+  }
+  function fallbackBox(text) {
+    var t = el("textarea", { class: "linkbox", readonly: true, rows: String(Math.min(12, text.split("\n").length + 1)), style: "width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px" }, text);
+    setTimeout(function () { t.focus(); t.select(); }, 0);
+    return el("div", { class: "notice" }, el("p", { style: "margin-bottom:6px", text: "Copying isn't allowed here. Press and hold the text below to copy it:" }), t);
+  }
+
+  // =================================================================
+  // Bill view: anyone with the link can tick and edit
+  // =================================================================
+  function startBill() {
+    var bill = null, msg = "", editMode = false, confirmClear = false, copyBox = null, pendingRender = false;
+    var hideDone = stored("split-hide") === "1";
+    var queue = [], busy = false, flushTimer = null;
+
+    function splitItem(item) {
+      var out = {}, parts = [], sumW = 0;
+      bill.families.forEach(function (f) {
+        var w = (item.shares && item.shares[f.id]) || 0;
+        if (w > 0) { parts.push({ id: f.id, w: w }); sumW += w; }
+      });
+      if (!sumW) return { map: out, sumW: 0 };
+      var total = cents(item.amount), given = 0;
+      parts.forEach(function (p) { var raw = total * p.w / sumW; p.c = Math.floor(raw); p.r = raw - p.c; given += p.c; });
+      var left = total - given;
+      parts.slice().sort(function (a, b) { return b.r - a.r; }).forEach(function (p) { if (left > 0) { p.c++; left--; } });
+      parts.forEach(function (p) { out[p.id] = p.c; });
+      return { map: out, sumW: sumW };
+    }
+    function isDone(it) { return splitItem(it).sumW > 0; }
+    function fam(id) { for (var i = 0; i < bill.families.length; i++) if (bill.families[i].id === id) return bill.families[i]; return null; }
+    function findItem(id) { for (var i = 0; i < bill.items.length; i++) if (bill.items[i].id === id) return bill.items[i]; return null; }
+
+    function compute() {
+      var per = {}, lines = {}, assigned = 0, itemsTotal = 0, open = 0, openCents = 0;
+      bill.families.forEach(function (f) { per[f.id] = 0; lines[f.id] = []; });
+      bill.items.forEach(function (it) {
+        var c = cents(it.amount); itemsTotal += c;
+        var s = splitItem(it);
+        if (!s.sumW) { open++; openCents += c; return; }
+        assigned += c;
+        Object.keys(s.map).forEach(function (fid) {
+          per[fid] += s.map[fid];
+          var whole = s.sumW === 1;
+          var ex = it.group && whole ? lines[fid].filter(function (x) { return x.group === it.group && x.whole; })[0] : null;
+          if (ex) { ex.n++; ex.c += s.map[fid]; }
+          else lines[fid].push({ item: it, c: s.map[fid], sumW: s.sumW, group: it.group, whole: whole, n: 1 });
+        });
+      });
+      return { per: per, lines: lines, assigned: assigned, itemsTotal: itemsTotal, open: open, openCents: openCents, receipt: cents(bill.total) };
+    }
+    function shareLabel(l) {
+      if (l.item.of) return l.whole ? l.n + (l.n > 1 ? " portions" : " portion") : "1/" + l.sumW + " of a portion";
+      return l.sumW === 1 ? "whole" : "1/" + l.sumW + " share";
+    }
+
+    // ---------- saving: changes go to the server in small batches ----------
+    function send(op) {
+      var it = op.item ? findItem(op.item) : null;
+      if (op.t === "toggle" && it) { it.shares = it.shares || {}; if (op.on) it.shares[op.fam] = 1; else delete it.shares[op.fam]; }
+      if (op.t === "everyone" && it) { it.shares = {}; bill.families.forEach(function (f) { it.shares[f.id] = 1; }); }
+      if (op.t === "clear" && it) it.shares = {};
+      queue.push(op);
+      msg = "Saving…";
+      render();
+      clearTimeout(flushTimer);
+      flushTimer = setTimeout(flush, 350);
+    }
+    function flush() {
+      if (busy || !queue.length) return;
+      busy = true;
+      var ops = queue; queue = [];
+      call("applyOps", [BILL_ID, ops]).then(function (b) {
+        busy = false;
+        if (queue.length) { flush(); return; }
+        bill = b; msg = "Saved. Everyone with the link sees it."; renderSafe();
+      }, function (e) {
+        busy = false; queue = [];
+        msg = "Couldn't save: " + errText(e) + " Showing the latest bill.";
+        refresh(true);
+      });
+    }
+    function refresh(force) {
+      if (!force && (busy || queue.length)) return;
+      call("getBill", [BILL_ID, force ? null : bill.version]).then(function (b) {
+        if (b && !busy && !queue.length) { bill = b; renderSafe(); }
+      }, function () {});
+    }
+    // Don't redraw under someone typing; catch up when they leave the field.
+    function renderSafe() {
+      var a = document.activeElement;
+      if (a && app.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) { pendingRender = true; return; }
+      render();
+    }
+    app.addEventListener("focusout", function () { setTimeout(function () { if (pendingRender) { pendingRender = false; renderSafe(); } }, 0); });
+
+    function summaryText(r) {
+      var payer = fam(bill.payer);
+      var out = [(bill.restaurant || "Dinner") + (bill.date ? " — " + bill.date : ""), "Total " + money(r.receipt), ""];
+      bill.families.forEach(function (f) {
+        var line = f.name + ": " + money(r.per[f.id]);
+        if (payer && f.id === payer.id) line += " (paid the bill)";
+        else if (payer && r.per[f.id] > 0) line += " → pay " + payer.name;
+        out.push(line);
+      });
+      if (r.open) out.push("", r.open + " item(s) still not ticked: " + money(r.openCents));
+      out.push("", "Details: " + billUrl(BILL_ID));
+      return out.join("\n");
+    }
+
+    // ---------- rows: an item's portions sit under a header with the item's full price ----------
+    function itemList() {
+      var rows = [], seen = {};
+      bill.items.forEach(function (it) {
+        if (it.group && !seen[it.group]) {
+          seen[it.group] = true;
+          var parts = bill.items.filter(function (x) { return x.group === it.group; });
+          var allDone = parts.every(isDone);
+          if (!(hideDone && allDone)) rows.push({ head: true, item: it, parts: parts, done: allDone });
+        }
+        if (hideDone && isDone(it)) return;
+        rows.push({ item: it });
+      });
+      return rows;
+    }
+    function groupHead(row) {
+      var it = row.item, total = row.parts.reduce(function (a, p) { return a + cents(p.amount); }, 0);
+      var left = row.parts.filter(function (p) { return !isDone(p); }).length;
+      return el("div", { class: "group" + (row.done ? " done" : "") },
+        el("div", { class: "item-top" },
+          el("div", null, row.done ? el("span", { class: "tick", text: "✓ " }) : null, el("span", { class: "item-name", text: it.name }), el("span", { class: "qty", text: "×" + row.parts.length }), it.note ? el("div", { class: "note", text: it.note }) : null,
+            el("div", { class: "note", text: left ? left + " of " + row.parts.length + " portions still to tick" : "All portions ticked" })),
+          el("span", { class: "amt", text: money(total) + " total" })));
+    }
+    function itemRow(it) {
+      var s = splitItem(it), open = !s.sumW;
+      var chips = el("div", { class: "chips" }, bill.families.map(function (f) {
+        var on = !!(it.shares && it.shares[f.id]);
+        return el("button", { class: "chip", type: "button", style: fc(f), "aria-pressed": String(on), onclick: function () { send({ t: "toggle", item: it.id, fam: f.id, on: !on }); } }, f.name);
+      }), bill.families.length > 1 ? el("button", { class: "chip alt", type: "button", onclick: function () { send({ t: "everyone", item: it.id }); } }, "Share with everyone") : null,
+        s.sumW ? el("button", { class: "chip alt", type: "button", onclick: function () { send({ t: "clear", item: it.id }); } }, "Clear") : null);
+      var split = s.sumW
+        ? el("div", { class: "split", text: bill.families.filter(function (f) { return s.map[f.id]; }).map(function (f) { return f.name + " " + money(s.map[f.id]); }).join(" · ") })
+        : el("span", { class: "open-tag", text: "Not ticked yet" });
+      var label = it.of ? "Portion " + it.portion + " of " + it.of : it.name;
+      return el("div", { class: "item" + (open ? " open" : " done") + (it.of ? " portion" : "") },
+        el("div", { class: "item-top" }, el("div", null, open ? null : el("span", { class: "tick", text: "✓ " }), el("span", { class: "item-name", text: label }), !it.of && it.note ? el("div", { class: "note", text: it.note }) : null), el("span", { class: "amt", text: money(cents(it.amount)) })),
+        bill.families.length ? chips : el("div", { class: "note", text: "Add the families above to start ticking." }), bill.families.length ? split : null);
+    }
+
+    // ---------- sections ----------
+    function familiesPanel() {
+      var newFam = el("input", { id: "ed-newfam", placeholder: bill.families.length ? "Add another family" : "Type a family name, e.g. Daniel", onkeydown: function (e) { if (e.key === "Enter") { e.preventDefault(); addFam(); } } });
+      function addFam() { var v = newFam.value.trim(); if (!v) { newFam.focus(); return; } send({ t: "addFamily", name: v }); }
+      return el("section", { class: "panel", "aria-labelledby": "fam-h" },
+        el("fieldset", null,
+          el("legend", { id: "fam-h", text: bill.families.length ? "Families at the table" : "Who's at the table?" }),
+          bill.families.length ? null : el("p", { class: "muted", text: "Add each family's name. Every item then gets a button for each family." }),
+          bill.families.map(function (f) {
+            return el("div", { class: "grid-fam", style: fc(f) }, el("span", { class: "dot" }),
+              el("input", { id: "ed-fam-" + f.id, "aria-label": "Family name", value: f.name, onchange: function (e) { send({ t: "renameFamily", fam: f.id, name: e.target.value }); } }),
+              el("button", { class: "x", type: "button", "aria-label": "Remove " + f.name, onclick: function () { send({ t: "removeFamily", fam: f.id }); } }, "✕"));
+          }),
+          el("div", { class: "row" }, el("div", { class: "grow" }, newFam), el("button", { class: "btn primary", type: "button", onclick: addFam }, "Add family"))),
+        bill.families.length ? el("label", { class: "lbl" }, "Who paid the bill", el("select", { id: "ed-payer", onchange: function (e) { send({ t: "payer", fam: e.target.value }); } },
+          el("option", { value: "", text: "Not set" }), bill.families.map(function (f) { return el("option", { value: f.id, selected: f.id === bill.payer, text: f.name }); }))) : null);
+    }
+
+    function sharePanel(r) {
+      var url = billUrl(BILL_ID);
+      var wa = "https://wa.me/?text=" + encodeURIComponent("Tick what your family had from " + (bill.restaurant || "dinner") + ": " + url);
+      return el("section", { class: "panel", "aria-label": "Share this bill" },
+        el("div", { class: "row" },
+          el("button", { class: "btn primary", type: "button", onclick: function () { copyText(url, function () { msg = "Link copied."; copyBox = null; render(); }, function () { copyBox = url; render(); }); } }, "Copy bill link"),
+          el("a", { class: "btn", href: wa, target: "_blank", rel: "noopener" }, "Send on WhatsApp"),
+          el("button", { class: "btn", type: "button", onclick: function () { var t = summaryText(r); copyText(t, function () { msg = "Summary copied. Paste it into your group chat."; copyBox = null; render(); }, function () { copyBox = t; render(); }); } }, "Copy who-pays-what")),
+        el("p", { class: "muted", style: "font-size:.82rem", text: "Anyone with the link can tick and change this bill. No sign-in needed." }));
+    }
+
+    function editPanel() {
+      var det = el("fieldset", null, el("legend", { text: "Bill" }),
+        el("div", { class: "grid-det" },
+          el("label", { class: "lbl" }, "Restaurant", el("input", { id: "ed-rest", value: bill.restaurant, onchange: function (e) { send({ t: "setBill", restaurant: e.target.value }); } })),
+          el("label", { class: "lbl" }, "Date", el("input", { id: "ed-date", value: bill.date, onchange: function (e) { send({ t: "setBill", date: e.target.value }); } })),
+          el("label", { class: "lbl" }, "Receipt total ($)", el("input", { id: "ed-total", inputmode: "decimal", value: String(bill.total), onchange: function (e) { var n = parseFloat(e.target.value); if (!isNaN(n)) send({ t: "setBill", total: n }); } }))));
+      var rows = bill.items.map(function (it) {
+        return el("div", { class: "grid-item" },
+          el("input", { id: "ed-n-" + it.id, "aria-label": "Item name", value: it.name, onchange: function (e) { send({ t: "setItem", item: it.id, name: e.target.value }); } }),
+          el("span", { class: "muted", style: "font-size:.8rem", text: it.of ? it.portion + " of " + it.of : "1" }),
+          el("input", { id: "ed-a-" + it.id, "aria-label": "Price", inputmode: "decimal", value: Number(it.amount).toFixed(2), onchange: function (e) { var n = parseFloat(e.target.value); if (!isNaN(n)) send({ t: "setItem", item: it.id, amount: n }); } }),
+          el("button", { class: "x", type: "button", "aria-label": "Delete " + it.name, onclick: function () { send({ t: "deleteItem", item: it.id }); } }, "✕"));
+      });
+      var nn = el("input", { id: "ed-new-n", placeholder: "New item" }), nq = el("input", { id: "ed-new-q", value: "1", inputmode: "numeric", "aria-label": "Quantity" }), na = el("input", { id: "ed-new-a", placeholder: "0.00", inputmode: "decimal", "aria-label": "Line price" });
+      var items = el("fieldset", null, el("legend", { text: "Items · name, qty, price" }), rows,
+        el("div", { class: "grid-item" }, nn, nq, na, el("button", { class: "x", type: "button", "aria-label": "Add item", onclick: function () {
+          var n = nn.value.trim(), a = parseFloat(na.value), q = parseInt(nq.value, 10) || 1;
+          if (!n || isNaN(a)) { nn.focus(); return; }
+          send({ t: "addItem", name: n, qty: q, amount: a });
+        } }, "+")),
+        el("p", { class: "muted", style: "font-size:.8rem", text: "For a new item, type the price for all units together; a quantity above 1 makes one line per portion." }));
+      var clearRow = confirmClear
+        ? el("div", { class: "row" }, el("span", { text: "Remove all items from this bill? Families stay." }),
+            el("button", { class: "btn danger", type: "button", onclick: function () { confirmClear = false; send({ t: "clearItems" }); } }, "Yes, remove all items"),
+            el("button", { class: "btn", type: "button", onclick: function () { confirmClear = false; render(); } }, "Cancel"))
+        : el("div", { class: "row" }, el("button", { class: "btn danger", type: "button", onclick: function () { confirmClear = true; render(); } }, "Remove all items"));
+      return el("section", { class: "panel", "aria-label": "Edit the bill" }, det, items, clearRow);
+    }
+
+    function render() {
+      var r = compute();
+      var payer = fam(bill.payer);
+      var pct = r.receipt ? Math.min(100, Math.round(r.assigned / r.receipt * 100)) : 0;
+      var status;
+      if (r.itemsTotal !== r.receipt) status = el("div", { class: "status bad", role: "status" }, "Items add up to " + money(r.itemsTotal) + " but the receipt says " + money(r.receipt) + ". Check the prices under “Edit bill or items”.");
+      else if (r.open) status = el("div", { class: "status warn", role: "status" }, r.open + (r.open === 1 ? " line" : " lines") + " still to tick · " + money(r.openCents) + " not assigned");
+      else status = el("div", { class: "status good", role: "status" }, "Everything ticked · shares add up to " + money(r.receipt));
+
+      var head = el("header", { class: "head" },
+        el("div", { class: "head-top" },
+          el("div", null, el("div", { class: "eyebrow", text: "Shared bill · " + bill.families.length + " families" }), el("h1", { text: bill.restaurant || "Dinner" }), el("div", { class: "muted", text: (bill.date || "") + (payer ? (bill.date ? " · " : "") + "paid by " + payer.name : "") })),
+          el("div", { class: "total" }, el("span", { class: "eyebrow", text: "Receipt total" }), el("span", { class: "amt", text: money(r.receipt) }))),
+        el("div", { class: "bar", "aria-hidden": "true" }, el("i", { style: "width:" + pct + "%" })),
+        status,
+        el("div", { class: "save", "aria-live": "polite", text: msg }));
+
+      var fams = el("section", { class: "fams", "aria-label": "Each family's share" }, bill.families.map(function (f) {
+        var sub = payer && f.id === payer.id ? "Paid the bill" : (payer && r.per[f.id] ? "Pays " + payer.name : "Nothing ticked yet");
+        return el("div", { class: "fam", style: fc(f) }, el("span", { class: "nm", text: f.name }), el("span", { class: "amt", text: money(r.per[f.id]) }), el("span", { class: "sub", text: sub }));
+      }));
+
+      var items = el("section", { class: "items", "aria-labelledby": "items-h" },
+        el("div", { class: "items-head" }, el("h2", { id: "items-h", text: "Who had what" }),
+          el("div", { class: "row" },
+            el("button", { class: "btn", type: "button", "aria-pressed": String(hideDone), onclick: function () { hideDone = !hideDone; store("split-hide", hideDone ? "1" : "0"); render(); } }, hideDone ? "Show ticked" : "Hide ticked"),
+            el("button", { class: "btn", type: "button", "aria-expanded": String(editMode), onclick: function () { editMode = !editMode; confirmClear = false; render(); } }, editMode ? "Close editing" : "Edit bill or items")),
+          el("span", { class: "muted", style: "font-size:.82rem;flex-basis:100%", text: "Tap a family to tick a line. Tap two or more families to split it. Items with several portions get one line per portion." })),
+        itemList().map(function (row) { return row.head ? groupHead(row) : itemRow(row.item); }),
+        bill.items.length ? null : el("div", { class: "item" }, el("span", { class: "muted", text: "No items yet. Use “Edit bill or items” to add them." })));
+
+      var cards = el("section", { class: "cards", "aria-labelledby": "bd-h" }, el("h2", { id: "bd-h", text: "Each family's breakdown" }), bill.families.map(function (f) {
+        var ls = r.lines[f.id] || [];
+        var owe = payer ? (f.id === payer.id ? "Paid " + money(r.receipt) + " · gets back " + money(r.assigned - r.per[f.id]) : (r.per[f.id] ? "Pays " + payer.name + " " + money(r.per[f.id]) : "")) : "";
+        return el("article", { class: "card", style: fc(f) },
+          el("div", { class: "card-top" }, el("h2", { text: f.name }), el("span", { class: "amt", text: money(r.per[f.id]) })),
+          owe ? el("div", { class: "owes", text: owe }) : null,
+          ls.length ? el("div", { class: "lines" }, ls.map(function (l) { return el("div", { class: "line" }, el("span", { text: l.item.name + " (" + shareLabel(l) + ")" }), el("span", { class: "amt", text: money(l.c) })); })) : el("div", { class: "muted", style: "font-size:.88rem", text: "No items ticked yet." }));
+      }));
+
+      app.replaceChildren(head, fams, sharePanel(r), copyBox ? fallbackBox(copyBox) : null, familiesPanel(), editMode ? editPanel() : null, items, cards);
+    }
+
+    call("getBill", [BILL_ID, null]).then(function (b) {
+      bill = b; render();
+      setInterval(function () { if (!document.hidden) refresh(false); }, 4000);
+    }, function (e) {
+      app.replaceChildren(el("header", { class: "head" }, el("h1", { text: "Family Dinner Split" })), el("p", { class: "notice bad", text: errText(e) }));
+    });
+  }
+
+  // =================================================================
+  // Home: the organiser loads a receipt and gets a link to share
+  // =================================================================
+  function startHome() {
+    var pin = stored("split-pin") || "", bills = null, homeMsg = "", working = false, created = null, famText = "", copyBox = null;
+
+    function load() {
+      call("listBills", [pin]).then(function (list) {
+        bills = list; store("split-pin", pin);
+        if (!famText && list[0] && list[0].families) famText = list[0].families.join(", ");
+        homeMsg = ""; render();
+      }, function (e) { bills = null; homeMsg = errText(e); store("split-pin", null); render(); });
+    }
+    function names() { return famText.split(",").map(function (s) { return s.trim(); }).filter(Boolean); }
+    function readB64(file) {
+      return new Promise(function (resolve, reject) {
+        var r = new FileReader();
+        r.onload = function () { resolve(String(r.result).split(",")[1]); };
+        r.onerror = function () { reject(new Error("Could not read the file.")); };
+        r.readAsDataURL(file);
+      });
+    }
+    // Phone photos are shrunk to 2000 px so they upload quickly and stay within the reader's size limit.
+    function prepare(file) {
+      if (file.type === "application/pdf") {
+        if (file.size > 20 * 1024 * 1024) return Promise.reject(new Error("That PDF is over 20 MB. Use a photo of the receipt instead."));
+        return readB64(file).then(function (d) { return { data: d, type: "application/pdf" }; });
+      }
+      return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(file), img = new Image();
+        img.onload = function () {
+          var s = Math.min(1, 2000 / Math.max(img.width, img.height));
+          var c = document.createElement("canvas");
+          c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          resolve({ data: c.toDataURL("image/jpeg", 0.88).split(",")[1], type: "image/jpeg" });
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("This picture couldn't be opened. Use a JPG, PNG or PDF.")); };
+        img.src = url;
+      });
+    }
+    function handleFile(file) {
+      if (!file || working) return;
+      if (!/^image\//.test(file.type) && file.type !== "application/pdf") { homeMsg = "Use a photo (JPG or PNG) or a PDF of the receipt."; render(); return; }
+      working = true; created = null; homeMsg = "Reading the receipt… this usually takes 20 to 40 seconds."; render();
+      prepare(file).then(function (p) { return call("createBillFromReceipt", [pin, p.data, p.type, names()]); }).then(function (id) {
+        working = false; created = id; homeMsg = ""; load();
+      }, function (e) { working = false; homeMsg = "Couldn't read that receipt: " + errText(e); render(); });
+    }
+    function blankBill() {
+      if (working) return;
+      working = true; homeMsg = "Creating a blank bill…"; render();
+      call("createBlankBill", [pin, names()]).then(function (id) { working = false; created = id; homeMsg = ""; load(); }, function (e) { working = false; homeMsg = errText(e); render(); });
+    }
+
+    function render() {
+      var head = el("header", { class: "head" },
+        el("div", { class: "eyebrow", text: "Family Dinner Split" }),
+        el("h1", { text: "Split a restaurant bill between families" }),
+        el("p", { class: "muted", text: "Drop in a photo of the receipt, share the link, and each family ticks what they had. Totals work themselves out." }));
+
+      if (!bills) {
+        var pinInput;
+        var go = function () { pin = pinInput.value.trim(); if (!pin) { pinInput.focus(); return; } homeMsg = "Checking…"; render(); load(); };
+        pinInput = el("input", { id: "pin", type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Organiser PIN", value: pin, onkeydown: function (e) { if (e.key === "Enter") go(); } });
+        app.replaceChildren(head, el("section", { class: "panel", "aria-label": "Organiser sign-in" },
+          el("p", { text: "Got a bill link from the group? Open that link instead. This page is for the person loading receipts." }),
+          el("div", { class: "row" }, el("div", { class: "grow" }, pinInput), el("button", { class: "btn primary", type: "button", onclick: go }, "Open")),
+          homeMsg ? el("p", { class: homeMsg === "Checking…" ? "muted" : "notice bad", text: homeMsg }) : null));
+        if (pin && !homeMsg) { homeMsg = "Checking…"; render(); load(); }
+        return;
+      }
+
+      var fileInput = el("input", { type: "file", accept: "image/*,application/pdf", hidden: true, onchange: function (e) { handleFile(e.target.files[0]); e.target.value = ""; } });
+      var drop = el("div", { class: "drop", ondragover: function (e) { e.preventDefault(); drop.classList.add("over"); }, ondragleave: function () { drop.classList.remove("over"); }, ondrop: function (e) { e.preventDefault(); drop.classList.remove("over"); handleFile(e.dataTransfer.files[0]); } },
+        el("strong", { text: working ? "Working…" : "Drop the receipt here" }),
+        el("span", { class: "muted", style: "font-size:.85rem", text: "Photo or PDF. On a phone, tap the button to take a photo." }),
+        el("button", { class: "btn primary", type: "button", disabled: working, onclick: function () { fileInput.click(); } }, "Choose or take a photo"),
+        fileInput);
+
+      var createdCard = null;
+      if (created) {
+        var url = billUrl(created);
+        createdCard = el("div", { class: "status good" },
+          el("p", { style: "margin-bottom:8px", text: "Bill ready. Check the items, then share the link." }),
+          el("div", { class: "row" },
+            el("a", { class: "btn primary", href: url, target: "_top" }, "Open the bill"),
+            el("button", { class: "btn", type: "button", onclick: function () { copyText(url, function () { homeMsg = "Link copied."; copyBox = null; render(); }, function () { copyBox = url; render(); }); } }, "Copy link"),
+            el("a", { class: "btn", href: "https://wa.me/?text=" + encodeURIComponent("Tick what your family had: " + url), target: "_blank", rel: "noopener" }, "Send on WhatsApp")));
+      }
+
+      var newBill = el("section", { class: "panel", "aria-labelledby": "new-h" },
+        el("h2", { id: "new-h", text: "New bill" }),
+        el("label", { class: "lbl" }, "Families at the table (comma separated, change any time later)",
+          el("input", { id: "fams", value: famText, placeholder: "Daniel, Iman, Siyavash", oninput: function (e) { famText = e.target.value; } })),
+        drop,
+        el("div", { class: "row" }, el("button", { class: "btn", type: "button", disabled: working, onclick: blankBill }, "Or start a blank bill and type the items")),
+        homeMsg ? el("p", { class: working ? "muted" : "notice", text: homeMsg }) : null,
+        createdCard, copyBox ? fallbackBox(copyBox) : null);
+
+      var list = el("section", { class: "panel", "aria-labelledby": "list-h" },
+        el("div", { class: "row", style: "justify-content:space-between" }, el("h2", { id: "list-h", text: "Bills" }),
+          el("button", { class: "btn", type: "button", onclick: function () { pin = ""; bills = null; store("split-pin", null); homeMsg = ""; render(); } }, "Lock")),
+        el("div", { class: "bills" }, bills.map(function (b) {
+          return el("div", { class: "bill-row" },
+            el("div", null, el("div", { style: "font-weight:500;overflow-wrap:anywhere", text: b.restaurant || "Untitled bill" }), el("div", { class: "muted", style: "font-size:.82rem", text: [b.date, b.families && b.families.length ? b.families.join(", ") : ""].filter(Boolean).join(" · ") })),
+            el("div", { class: "row", style: "flex-wrap:nowrap" }, el("span", { class: "amt", text: money(cents(b.total)) }), el("a", { class: "btn", href: billUrl(b.id), target: "_top" }, "Open")));
+        })));
+
+      app.replaceChildren(head, newBill, list);
+    }
+    render();
+  }
+
+  if (BILL_ID) startBill(); else startHome();
+})();
+</script>
+</body>
+</html>
