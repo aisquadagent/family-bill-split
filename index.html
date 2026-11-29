@@ -115,7 +115,13 @@ label.lbl { font-size: 0.78rem; color: var(--muted); display: grid; gap: 2px }
 .bills { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
 .bill-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px dashed var(--line); background: var(--surface) }
 .bill-row:last-child { border-bottom: 0 }
-.bill-row > div { min-width: 0 }
+.bill-row { flex-wrap: wrap }
+.bill-row > div:first-child { flex: 1 1 200px; min-width: 0 }
+.bill-row > div:last-child { flex: 0 0 auto; margin-left: auto }
+.foot { margin: 36px 0 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--muted); font-size: .82rem }
+.foot a { color: inherit; text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 8px }
+.foot img { height: 44px; width: auto; border-radius: 10px; background: #fff; padding: 4px 8px }
+.foot .ver { font-family: var(--mono); font-size: .75rem }
 @media (max-width: 480px) { .grid-det { grid-template-columns: 1fr 1fr } .grid-det > :first-child { grid-column: 1 / -1 } h1 { font-size: 1.6rem } .total { text-align: left } }
 @media (prefers-reduced-motion: reduce) { .bar > i { transition: none } }
 </style>
@@ -126,6 +132,9 @@ label.lbl { font-size: 0.78rem; color: var(--muted); display: grid; gap: 2px }
 var BILL_ID = (function () { var m = /[?&]bill=([a-z0-9]{6,20})(?:&|$)/.exec(location.search); return m ? m[1] : ""; })();
 var APP_URL = "https://split.aisquad.com.au/";
 var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZkNmaQfOzqhf_ojH4vw4UKqUqdcli_CzTL-VNIHVaXd/exec";
+// Release shown on the home page. Bump it with every release; it matches the Apps Script deployment version.
+var APP_VERSION = "5";
+var APP_DATE = "30 Nov 2026";
 (function () {
   var app = document.getElementById("app");
 
@@ -502,6 +511,14 @@ var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZ
       call("createBlankBill", [pin, names()]).then(function (id) { working = false; created = id; homeMsg = ""; load(); }, function (e) { working = false; homeMsg = errText(e); render(); });
     }
 
+    function footer() {
+      return el("footer", { class: "foot" },
+        el("a", { href: "https://aisquad.com.au", target: "_blank", rel: "noopener" },
+          el("img", { src: "https://iili.io/qJLWEMP.jpg", alt: "AI Squad" }),
+          el("span", { text: "Designed and developed by AI Squad · Daniel Etezadi" })),
+        el("span", { class: "ver", text: "Version " + APP_VERSION + " · " + APP_DATE }));
+    }
+
     function render() {
       var head = el("header", { class: "head" },
         el("div", { class: "eyebrow", text: "Family Dinner Split" }),
@@ -535,7 +552,7 @@ var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZ
               el("button", { class: "btn", type: "button", onclick: function () { showPin = false; pinMsg = ""; render(); } }, "Cancel")),
             pinMsg ? el("p", { class: "notice bad", text: pinMsg }) : null);
         }
-        app.replaceChildren(head, list, orgPanel);
+        app.replaceChildren(head, list, orgPanel, footer());
         return;
       }
 
@@ -567,7 +584,7 @@ var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZ
         homeMsg ? el("p", { class: working ? "muted" : "notice", text: homeMsg }) : null,
         createdCard, copyBox ? fallbackBox(copyBox) : null);
 
-      app.replaceChildren(head, newBill, list);
+      app.replaceChildren(head, newBill, list, footer());
     }
     render();
     load();
