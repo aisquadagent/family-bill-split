@@ -145,6 +145,8 @@ label.lbl { font-size: 0.78rem; color: var(--muted); display: grid; gap: 2px }
 .bills { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
 .bill-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px dashed var(--line); background: var(--surface) }
 .bill-row:last-child { border-bottom: 0 }
+.bill-row.settled { background: #e3efff }
+@media (prefers-color-scheme: dark) { .bill-row.settled { background: #1d2a3d } }
 .bill-row { flex-wrap: wrap }
 .bill-row > div:first-child { flex: 1 1 200px; min-width: 0 }
 .bill-row > div:last-child { flex: 0 0 auto; margin-left: auto }
@@ -288,6 +290,14 @@ function billTotals_(b) {
     });
   });
   return { per: per, lines: lines, assigned: assigned, itemsTotal: itemsTotal, open: open, openCents: openCents, receipt: cents_(b.total) };
+}
+
+/** Nothing pending: every line ticked, shares add up to the receipt, and everyone who owes money is marked settled. */
+function billSettled_(b) {
+  if (!b.items.length || !b.families.length) return false;
+  var t = billTotals_(b);
+  if (t.open || t.itemsTotal !== t.receipt || t.assigned !== t.receipt) return false;
+  return b.families.every(function (f) { return f.id === b.payer || f.settled || !t.per[f.id]; });
 }
 
 // ---------- changes ----------
@@ -451,7 +461,7 @@ var BILL_ID = (function () { var m = /[?&]bill=([a-z0-9]{6,20})(?:&|$)/.exec(loc
 var APP_URL = "https://split.aisquad.com.au/";
 var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZkNmaQfOzqhf_ojH4vw4UKqUqdcli_CzTL-VNIHVaXd/exec";
 // Release shown on the home page. Bump it with every release; it matches the Apps Script deployment version.
-var APP_VERSION = "10";
+var APP_VERSION = "11";
 var APP_DATE = "1 Dec 2026";
 (function () {
   var app = document.getElementById("app");
@@ -906,9 +916,9 @@ var APP_DATE = "1 Dec 2026";
           : !bills ? spinner("Loading bills…")
           : !bills.length ? el("p", { class: "muted", text: "No bills yet." })
           : el("div", { class: "bills" }, bills.map(function (b) {
-              return el("div", { class: "bill-row" },
+              return el("div", { class: "bill-row" + (b.settled ? " settled" : "") },
                 el("div", null, el("div", { style: "font-weight:500;overflow-wrap:anywhere", text: b.restaurant || "Untitled bill" }), el("div", { class: "muted", style: "font-size:.82rem", text: [b.date, b.families && b.families.length ? b.families.join(", ") : ""].filter(Boolean).join(" · ") })),
-                el("div", { class: "row", style: "flex-wrap:nowrap" }, el("span", { class: "amt", text: money(cents(b.total)) }), el("a", { class: "btn primary", href: billUrl(b.id), target: "_top" }, "Open")));
+                el("div", { class: "row", style: "flex-wrap:nowrap" }, el("span", { class: "amt", text: money(cents(b.total)) }), el("a", { class: b.settled ? "btn" : "btn primary", href: billUrl(b.id), target: "_top", "aria-label": (b.settled ? "View " : "Open ") + (b.restaurant || "bill") + (b.settled ? ", all settled" : "") }, b.settled ? "View" : "Open")));
             })));
 
       if (!organiser) {
