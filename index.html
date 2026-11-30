@@ -448,7 +448,7 @@ var BILL_ID = (function () { var m = /[?&]bill=([a-z0-9]{6,20})(?:&|$)/.exec(loc
 var APP_URL = "https://split.aisquad.com.au/";
 var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZkNmaQfOzqhf_ojH4vw4UKqUqdcli_CzTL-VNIHVaXd/exec";
 // Release shown on the home page. Bump it with every release; it matches the Apps Script deployment version.
-var APP_VERSION = "8";
+var APP_VERSION = "9";
 var APP_DATE = "1 Dec 2026";
 (function () {
   var app = document.getElementById("app");
@@ -491,6 +491,8 @@ var APP_DATE = "1 Dec 2026";
     });
   }
   function spinner(text, small) { return el("div", { class: "loading" + (small ? " small" : ""), role: "status" }, el("span", { class: "spinner", "aria-hidden": "true" }), el("span", { text: text })); }
+  // Redraw the page; sections that are switched off (null) are left out rather than printed.
+  function show() { app.replaceChildren.apply(app, [].slice.call(arguments).filter(function (x) { return x != null && x !== false; })); }
   function errText(e) { return String(e && e.message ? e.message : e).replace(/^(Exception|Error):\s*/, ""); }
   function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
   function stored(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -627,8 +629,7 @@ var APP_DATE = "1 Dec 2026";
         info ? el("div", { class: done ? "sub-info" : "open-tag", text: info }) : null,
         pills,
         (it.shares || []).map(function (sh) { return sharePill(it, sh, r.left); }),
-        who ? el("div", { class: "split", text: who }) : null,
-        it.locked ? el("div", { class: "lock-note", text: "🔒 Locked by the organiser" }) : null);
+        who ? el("div", { class: "split", text: who }) : null);
     }
 
     // ---------- sections ----------
@@ -751,7 +752,7 @@ var APP_DATE = "1 Dec 2026";
           ls.length ? el("div", { class: "lines" }, ls.map(function (l) { return el("div", { class: "line" }, el("span", { text: l.item.name + " (" + l.label + ")" }), el("span", { class: "amt", text: money(l.c) })); })) : el("div", { class: "muted", style: "font-size:.88rem", text: "No items ticked yet." }));
       }));
 
-      app.replaceChildren(head, isOrg ? orgBar() : null, fams, sharePanel(r), copyBox ? fallbackBox(copyBox) : null, familiesPanel(), editMode ? editPanel() : null, items, cards, summaryBox(r, payer), orgSignIn());
+      show(head, isOrg ? orgBar() : null, fams, sharePanel(r), copyBox ? fallbackBox(copyBox) : null, familiesPanel(), editMode ? editPanel() : null, items, cards, summaryBox(r, payer), orgSignIn());
     }
 
     // ---------- organiser on the bill page ----------
@@ -786,7 +787,7 @@ var APP_DATE = "1 Dec 2026";
       bill = b; render();
       setInterval(function () { if (!document.hidden) refresh(false); }, 4000);
     }, function (e) {
-      app.replaceChildren(el("header", { class: "head" }, el("h1", { text: "Family Dinner Split" })), el("p", { class: "notice bad", text: errText(e) }));
+      show(el("header", { class: "head" }, el("h1", { text: "Family Dinner Split" })), el("p", { class: "notice bad", text: errText(e) }));
     });
   }
 
@@ -922,7 +923,7 @@ var APP_DATE = "1 Dec 2026";
             checking ? spinner("Checking the PIN…", true) : null,
             pinMsg ? el("p", { class: "notice bad", text: pinMsg }) : null);
         }
-        app.replaceChildren(head, list, orgPanel, footer());
+        show(head, list, orgPanel, footer());
         return;
       }
 
@@ -954,7 +955,7 @@ var APP_DATE = "1 Dec 2026";
         reading ? progressBox() : working && homeMsg ? spinner(homeMsg, true) : homeMsg ? el("p", { class: "notice", text: homeMsg }) : null,
         createdCard, copyBox ? fallbackBox(copyBox) : null);
 
-      app.replaceChildren(head, newBill, list, footer());
+      show(head, newBill, list, footer());
     }
     render();
     load();
