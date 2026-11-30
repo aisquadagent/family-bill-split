@@ -69,7 +69,6 @@ button:disabled { cursor: default }
 .item { padding: 12px 16px; border-bottom: 1px dashed var(--line); display: grid; gap: 8px; border-left: 4px solid transparent }
 .item:last-child { border-bottom: 0 }
 .item.open { border-left-color: var(--warn) }
-.item.portion { padding-left: 32px }
 .item.done { background: color-mix(in srgb, var(--line) 40%, var(--surface)) }
 .item.done .item-name, .item.done .amt, .group.done .item-name, .group.done .amt { color: var(--muted) }
 .item.done .chip:not([aria-pressed="true"]) { opacity: .45 }
@@ -85,6 +84,33 @@ button:disabled { cursor: default }
 .chip[aria-pressed="true"] { background: var(--fc); color: var(--surface) }
 .chip.alt { --fc: var(--muted); border-style: dashed }
 .split { font-size: 0.8rem; color: var(--muted) }
+/* One line per receipt line. Family pills take whole portions; a share pill holds smaller name pills. */
+.item-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto }
+.sub-info { font-size: 0.8rem; color: var(--muted) }
+.chip:disabled:not([aria-pressed="true"]) { opacity: .4 }
+.chip .cnt { margin-left: 6px; font: 600 0.8rem var(--mono) }
+.chip-wrap { display: inline-flex; align-items: stretch }
+.chip-wrap .chip.has-minus { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 10px }
+.chip-minus { border: 1.5px solid var(--fc); border-left: 1px solid var(--surface); background: var(--fc); color: var(--surface); border-radius: 0 999px 999px 0; padding: 0 11px; font-weight: 700; font-size: 1rem; min-height: 34px }
+.share-pill { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border: 1.5px dashed var(--blue); background: var(--blue-soft); border-radius: 18px; padding: 6px 8px 6px 12px }
+.share-tag { font-size: 0.8rem; font-weight: 600; color: var(--blue); margin-right: 2px }
+.mini { border: 1.5px solid var(--fc); background: transparent; color: var(--fc); border-radius: 999px; padding: 1px 9px; font-size: 0.78rem; font-weight: 500; min-height: 28px }
+.mini[aria-pressed="true"] { background: var(--fc); color: var(--surface) }
+.mini:disabled { opacity: .55 }
+.mini:disabled[aria-pressed="true"] { opacity: 1 }
+.pill-btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; min-width: 30px; min-height: 28px; padding: 0 8px; font-weight: 600 }
+.pill-btn:disabled { opacity: .4 }
+.share-add { --fc: var(--blue); border-style: dashed }
+.lock-btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; min-height: 32px; padding: 0 10px; font-size: .8rem; font-weight: 600 }
+.lock-btn[aria-pressed="true"] { color: var(--warn) }
+.lock-btn[aria-pressed="true"] { background: var(--warn-bg); border-color: var(--warn) }
+.lock-tag { font-size: 0.95rem }
+.lock-note { font-size: 0.8rem; color: var(--warn); font-weight: 500 }
+.item.locked { background: color-mix(in srgb, var(--warn-bg) 35%, var(--surface)) }
+.fam.paid { border-top-style: double }
+.paid-tag { font: 600 0.75rem var(--mono); color: var(--good) }
+.fam .btn { min-height: 32px; padding: 4px 10px; font-size: 0.8rem; justify-self: start; margin-top: 4px }
+.org-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 0.85rem; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn) }
 .open-tag { font: 500 0.7rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--warn) }
 
 .cards { display: grid; gap: 12px }
@@ -150,13 +176,280 @@ label.lbl { font-size: 0.78rem; color: var(--muted); display: grid; gap: 2px }
 </head>
 <body>
 <div id="app"><div class="loading" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading…</span></div></div>
+<!-- BILL LOGIC: Logic.gs. tools/build-site.js inlines it; on Apps Script it comes from LogicJs.html. -->
+<script>
+/**
+ * Bill logic shared by the server (Apps Script loads this file) and the page (the build inlines it),
+ * so a tap shows instantly on the phone and the server applies exactly the same rule.
+ * Plain ES5, no Google services.
+ *
+ * Bill (schema 2):
+ *   families: [{ id, name, c (colour 0-7), settled (organiser marked them paid) }]
+ *   items:    [{ id, name, note, qty, amount (whole line), locked,
+ *                claims: { famId: portions },                    one family had these portions
+ *                shares: [{ id, n (portions), fams: { famId: 1 } }] these portions were shared }]
+ * One item per receipt line. A line is done when every portion is claimed or shared.
+ */
+
+var BILL_SCHEMA = 2;
+var MAX_FAMILIES = 8;
+
+function newId_() {
+  var s = '';
+  while (s.length < 10) s += Math.random().toString(36).slice(2);
+  return s.slice(0, 10);
+}
+function clean_(s, n) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n); }
+function money_(n) { n = Number(n); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0; }
+/** Line prices may be negative (a discount line). */
+function price_(n) { n = Number(n); return isFinite(n) ? Math.round(n * 100) / 100 : 0; }
+function qty_(n) { n = Math.floor(Number(n) || 1); return Math.min(Math.max(n, 1), 50); }
+function cents_(n) { return Math.round((Number(n) || 0) * 100); }
+function find_(list, id) {
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+function famIds_(o) { return Object.keys(o || {}).filter(function (k) { return o[k]; }); }
+
+function newItem_(name, note, qty, amount) {
+  return { id: 'i' + newId_().slice(0, 6), name: name, note: note || '', qty: qty_(qty), amount: price_(amount), locked: false, claims: {}, shares: [] };
+}
+
+// ---------- reading an item ----------
+
+function taken_(it) {
+  var t = 0;
+  Object.keys(it.claims || {}).forEach(function (f) { t += it.claims[f] || 0; });
+  (it.shares || []).forEach(function (s) { t += s.n || 0; });
+  return t;
+}
+function left_(it) { return Math.max(0, qty_(it.qty) - taken_(it)); }
+function isDone_(it) { return left_(it) === 0; }
+function settled_(b, famId) { var f = find_(b.families, famId); return !!(f && f.settled); }
+/** A share is frozen when someone in it is settled: changing it would change what they owe. */
+function shareFrozen_(b, s) { return famIds_(s.fams).some(function (f) { return settled_(b, f); }); }
+/** Price or quantity can't change once the line is locked or anyone settled has a part in it. */
+function itemFrozen_(b, it) {
+  if (it.locked) return true;
+  if (famIds_(it.claims).some(function (f) { return settled_(b, f); })) return true;
+  return (it.shares || []).some(function (s) { return shareFrozen_(b, s); });
+}
+
+/**
+ * What each family pays for one item, in cents, plus one breakdown line per family and part.
+ * A portion costs floor(line / qty); the leftover cents (fewer than qty) go to the first family that
+ * is not settled once the whole line is taken. So a settled family's amount never moves.
+ */
+function itemCosts_(b, it) {
+  var A = cents_(it.amount), q = qty_(it.qty), base = Math.floor(A / q), extra = A - base * q;
+  var per = {}, parts = [], order = b.families.map(function (f) { return f.id; });
+  function add(fid, c, label) { per[fid] = (per[fid] || 0) + c; parts.push({ fam: fid, c: c, label: label }); }
+  order.forEach(function (fid) {
+    var n = (it.claims || {})[fid] || 0;
+    if (n) add(fid, n * base, q === 1 ? 'whole' : n + (n === 1 ? ' portion' : ' portions'));
+  });
+  (it.shares || []).forEach(function (s) {
+    var members = order.filter(function (fid) { return s.fams && s.fams[fid]; });
+    if (!members.length) return;
+    var pot = s.n * base, each = Math.floor(pot / members.length), rest = pot - each * members.length;
+    var label = (s.n > 1 ? s.n + ' portions ' : '') + 'shared by ' + members.length;
+    members.forEach(function (fid, i) { add(fid, each + (i < rest ? 1 : 0), label); });
+  });
+  var taken = taken_(it), assigned = 0;
+  Object.keys(per).forEach(function (f) { assigned += per[f]; });
+  if (taken >= q && extra && parts.length) {
+    var involved = order.filter(function (fid) { return per[fid] != null; });
+    var open = involved.filter(function (fid) { return !settled_(b, fid); });
+    var to = open.length ? open : involved;
+    for (var k = 0; k < extra; k++) {
+      var fid = to[k % to.length];
+      per[fid]++; assigned++;
+      for (var i = 0; i < parts.length; i++) if (parts[i].fam === fid) { parts[i].c++; break; }
+    }
+  }
+  return { per: per, parts: parts, assigned: assigned, total: A, taken: taken, left: Math.max(0, q - taken) };
+}
+
+/** Totals for the whole bill. */
+function billTotals_(b) {
+  var per = {}, lines = {}, assigned = 0, itemsTotal = 0, open = 0, openCents = 0;
+  b.families.forEach(function (f) { per[f.id] = 0; lines[f.id] = []; });
+  b.items.forEach(function (it) {
+    var r = itemCosts_(b, it);
+    itemsTotal += r.total; assigned += r.assigned;
+    if (r.left) { open++; openCents += r.total - r.assigned; }
+    r.parts.forEach(function (p) {
+      if (per[p.fam] == null) return;
+      per[p.fam] += p.c;
+      lines[p.fam].push({ item: it, c: p.c, label: p.label });
+    });
+  });
+  return { per: per, lines: lines, assigned: assigned, itemsTotal: itemsTotal, open: open, openCents: openCents, receipt: cents_(b.total) };
+}
+
+// ---------- changes ----------
+
+var ORGANISER_OPS = { lockItem: 1, settle: 1 };
+
+/** Applies one change. Anything not allowed (locked line, settled family, no portions left) is ignored. */
+function applyOp_(b, op, isOrg) {
+  var it = op.item ? find_(b.items, op.item) : null;
+  var fam = op.fam ? find_(b.families, op.fam) : null;
+  var sh = it && op.share ? find_(it.shares || [], op.share) : null;
+  var name;
+  if (ORGANISER_OPS[op.t] && !isOrg) return;
+  if (it && it.locked && op.t !== 'lockItem' && op.t !== 'setItemName') return;
+  switch (op.t) {
+    case 'claim': // d: +1 takes a portion for this family, -1 gives one back
+      if (!it || !fam || fam.settled) return;
+      it.claims = it.claims || {};
+      if (op.d > 0 && left_(it) > 0) it.claims[fam.id] = (it.claims[fam.id] || 0) + 1;
+      if (op.d < 0 && it.claims[fam.id]) { it.claims[fam.id]--; if (!it.claims[fam.id]) delete it.claims[fam.id]; }
+      return;
+    case 'share': // a new shared portion with everyone who isn't settled; tap names to take them out
+      if (!it || left_(it) < 1) return;
+      var fams = {};
+      b.families.forEach(function (f) { if (!f.settled) fams[f.id] = 1; });
+      if (!famIds_(fams).length) return;
+      it.shares = it.shares || [];
+      it.shares.push({ id: 's' + newId_().slice(0, 5), n: 1, fams: fams });
+      return;
+    case 'shareFam': // on: true adds the family to the shared portion, false takes them out
+      if (!sh || !fam || fam.settled || shareFrozen_(b, sh)) return;
+      if (op.on) sh.fams[fam.id] = 1; else delete sh.fams[fam.id];
+      if (!famIds_(sh.fams).length) it.shares = it.shares.filter(function (s) { return s !== sh; });
+      return;
+    case 'shareN': // d: +1 / -1 portions in a shared group
+      if (!sh || shareFrozen_(b, sh)) return;
+      if (op.d > 0 && left_(it) > 0) sh.n++;
+      if (op.d < 0 && sh.n > 1) sh.n--;
+      return;
+    case 'unshare':
+      if (!sh || shareFrozen_(b, sh)) return;
+      it.shares = it.shares.filter(function (s) { return s !== sh; });
+      return;
+    case 'clear': // everything not belonging to a settled family
+      if (!it) return;
+      Object.keys(it.claims || {}).forEach(function (f) { if (!settled_(b, f)) delete it.claims[f]; });
+      it.shares = (it.shares || []).filter(function (s) { return shareFrozen_(b, s); });
+      return;
+    case 'lockItem':
+      if (it) it.locked = !!op.on;
+      return;
+    case 'settle':
+      if (fam) fam.settled = !!op.on;
+      return;
+    case 'addFamily':
+      name = clean_(op.name, 40);
+      if (!name || b.families.length >= MAX_FAMILIES) return;
+      if (b.families.some(function (f) { return f.name.toLowerCase() === name.toLowerCase(); })) return;
+      var used = b.families.map(function (f) { return f.c; }), c = 0;
+      while (used.indexOf(c) >= 0 && c < MAX_FAMILIES - 1) c++;
+      var id = op.id && /^f[a-z0-9]{6}$/.test(op.id) && !find_(b.families, op.id) ? op.id : 'f' + newId_().slice(0, 6);
+      b.families.push({ id: id, name: name, c: c, settled: false });
+      if (!b.payer) b.payer = id;
+      return;
+    case 'renameFamily':
+      name = clean_(op.name, 40);
+      if (fam && name) fam.name = name;
+      return;
+    case 'removeFamily': // not once settled, nor while they're in a locked line or a frozen share
+      if (!fam || fam.settled) return;
+      if (b.items.some(function (x) {
+        var inIt = (x.claims && x.claims[fam.id]) || (x.shares || []).some(function (s) { return s.fams[fam.id]; });
+        return inIt && (x.locked || (x.shares || []).some(function (s) { return s.fams[fam.id] && shareFrozen_(b, s); }));
+      })) return;
+      b.families = b.families.filter(function (f) { return f.id !== fam.id; });
+      b.items.forEach(function (x) {
+        if (x.claims) delete x.claims[fam.id];
+        (x.shares || []).forEach(function (s) { delete s.fams[fam.id]; });
+        x.shares = (x.shares || []).filter(function (s) { return famIds_(s.fams).length; });
+      });
+      if (b.payer === fam.id) b.payer = '';
+      return;
+    case 'payer':
+      b.payer = fam ? fam.id : '';
+      return;
+    case 'setBill':
+      if (op.restaurant != null) b.restaurant = clean_(op.restaurant, 80);
+      if (op.date != null) b.date = clean_(op.date, 60);
+      if (op.total != null && isFinite(op.total) && op.total >= 0) b.total = money_(op.total);
+      return;
+    case 'setItemName':
+      name = clean_(op.name, 80);
+      if (it && name) it.name = name;
+      return;
+    case 'setItem': // price and quantity; not below the portions already taken
+      if (!it || itemFrozen_(b, it)) return;
+      if (op.amount != null && isFinite(op.amount)) it.amount = price_(op.amount);
+      if (op.qty != null && qty_(op.qty) >= taken_(it)) it.qty = qty_(op.qty);
+      return;
+    case 'deleteItem':
+      if (!it || itemFrozen_(b, it)) return;
+      b.items = b.items.filter(function (x) { return x.id !== it.id; });
+      return;
+    case 'addItem':
+      name = clean_(op.name, 80);
+      if (!name || !isFinite(op.amount)) return;
+      var ni = newItem_(name, '', op.qty, op.amount);
+      if (op.id && /^i[a-z0-9]{6}$/.test(op.id) && !find_(b.items, op.id)) ni.id = op.id;
+      b.items.push(ni);
+      return;
+    case 'clearItems':
+      if (b.items.some(function (x) { return itemFrozen_(b, x); })) return;
+      b.items = []; b.total = 0; b.restaurant = ''; b.date = '';
+      return;
+  }
+}
+
+// ---------- older bills ----------
+
+/**
+ * Bills saved before schema 2 kept one line per portion (group/portion/of) with a shares map per line.
+ * Each receipt line becomes one item again: a portion ticked by one family becomes their portion,
+ * a portion ticked by several becomes a shared portion.
+ */
+function migrateBill_(b) {
+  if (b.schema === BILL_SCHEMA) return b;
+  var out = [], byKey = {};
+  var famOk = {};
+  (b.families || []).forEach(function (f) { famOk[f.id] = 1; if (f.settled == null) f.settled = false; });
+  (b.items || []).forEach(function (old) {
+    var key = old.group || old.id;
+    var it = byKey[key];
+    if (!it) {
+      it = { id: key, name: old.name, note: old.note || '', qty: 0, amount: 0, locked: false, claims: {}, shares: [] };
+      byKey[key] = it; out.push(it);
+    }
+    var units = old.group ? 1 : qty_(old.qty);
+    it.qty += units;
+    it.amount = Math.round(it.amount * 100 + cents_(old.amount)) / 100;
+    var who = famIds_(old.shares).filter(function (f) { return famOk[f]; });
+    if (who.length === 1) it.claims[who[0]] = (it.claims[who[0]] || 0) + units;
+    else if (who.length > 1) {
+      var key2 = who.slice().sort().join(',');
+      var same = it.shares.filter(function (x) { return famIds_(x.fams).sort().join(',') === key2; })[0];
+      if (same) same.n += units; // identical sharers become one shared group
+      else {
+        var fams = {}; who.forEach(function (f) { fams[f] = 1; });
+        it.shares.push({ id: 's' + newId_().slice(0, 5), n: units, fams: fams });
+      }
+    }
+  });
+  out.forEach(function (it) { it.qty = qty_(it.qty); });
+  b.items = out;
+  b.schema = BILL_SCHEMA;
+  return b;
+}
+
+</script>
 <script>
 var BILL_ID = (function () { var m = /[?&]bill=([a-z0-9]{6,20})(?:&|$)/.exec(location.search); return m ? m[1] : ""; })();
 var APP_URL = "https://split.aisquad.com.au/";
 var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZkNmaQfOzqhf_ojH4vw4UKqUqdcli_CzTL-VNIHVaXd/exec";
 // Release shown on the home page. Bump it with every release; it matches the Apps Script deployment version.
-var APP_VERSION = "7";
-var APP_DATE = "30 Nov 2026";
+var APP_VERSION = "8";
+var APP_DATE = "1 Dec 2026";
 (function () {
   var app = document.getElementById("app");
 
@@ -220,54 +513,18 @@ var APP_DATE = "30 Nov 2026";
     var bill = null, msg = "", editMode = false, confirmClear = false, copyBox = null, pendingRender = false;
     var hideDone = stored("split-hide") === "1";
     var queue = [], busy = false, flushTimer = null;
+    // Organiser mode: the PIN saved on this phone at sign-in shows padlocks and "Mark settled".
+    var orgPin = stored("split-pin") || "", isOrg = false, showPin = false, pinMsg = "", checking = false;
 
-    function splitItem(item) {
-      var out = {}, parts = [], sumW = 0;
-      bill.families.forEach(function (f) {
-        var w = (item.shares && item.shares[f.id]) || 0;
-        if (w > 0) { parts.push({ id: f.id, w: w }); sumW += w; }
-      });
-      if (!sumW) return { map: out, sumW: 0 };
-      var total = cents(item.amount), given = 0;
-      parts.forEach(function (p) { var raw = total * p.w / sumW; p.c = Math.floor(raw); p.r = raw - p.c; given += p.c; });
-      var left = total - given;
-      parts.slice().sort(function (a, b) { return b.r - a.r; }).forEach(function (p) { if (left > 0) { p.c++; left--; } });
-      parts.forEach(function (p) { out[p.id] = p.c; });
-      return { map: out, sumW: sumW };
-    }
-    function isDone(it) { return splitItem(it).sumW > 0; }
     function fam(id) { for (var i = 0; i < bill.families.length; i++) if (bill.families[i].id === id) return bill.families[i]; return null; }
-    function findItem(id) { for (var i = 0; i < bill.items.length; i++) if (bill.items[i].id === id) return bill.items[i]; return null; }
-
-    function compute() {
-      var per = {}, lines = {}, assigned = 0, itemsTotal = 0, open = 0, openCents = 0;
-      bill.families.forEach(function (f) { per[f.id] = 0; lines[f.id] = []; });
-      bill.items.forEach(function (it) {
-        var c = cents(it.amount); itemsTotal += c;
-        var s = splitItem(it);
-        if (!s.sumW) { open++; openCents += c; return; }
-        assigned += c;
-        Object.keys(s.map).forEach(function (fid) {
-          per[fid] += s.map[fid];
-          var whole = s.sumW === 1;
-          var ex = it.group && whole ? lines[fid].filter(function (x) { return x.group === it.group && x.whole; })[0] : null;
-          if (ex) { ex.n++; ex.c += s.map[fid]; }
-          else lines[fid].push({ item: it, c: s.map[fid], sumW: s.sumW, group: it.group, whole: whole, n: 1 });
-        });
-      });
-      return { per: per, lines: lines, assigned: assigned, itemsTotal: itemsTotal, open: open, openCents: openCents, receipt: cents(bill.total) };
-    }
-    function shareLabel(l) {
-      if (l.item.of) return l.whole ? l.n + (l.n > 1 ? " portions" : " portion") : "1/" + l.sumW + " of a portion";
-      return l.sumW === 1 ? "whole" : "1/" + l.sumW + " share";
-    }
+    function compute() { return billTotals_(bill); }
 
     // ---------- saving: changes go to the server in small batches ----------
+    // The same rule the server uses (Logic.gs) runs here first, so a tap shows at once.
     function send(op) {
-      var it = op.item ? findItem(op.item) : null;
-      if (op.t === "toggle" && it) { it.shares = it.shares || {}; if (op.on) it.shares[op.fam] = 1; else delete it.shares[op.fam]; }
-      if (op.t === "everyone" && it) { it.shares = {}; bill.families.forEach(function (f) { it.shares[f.id] = 1; }); }
-      if (op.t === "clear" && it) it.shares = {};
+      if (ORGANISER_OPS[op.t] && !isOrg) return;
+      if (op.t === "addFamily" || op.t === "addItem") op.id = (op.t === "addFamily" ? "f" : "i") + newId_().slice(0, 6);
+      applyOp_(bill, op, isOrg);
       queue.push(op);
       msg = "Saving…";
       render();
@@ -278,7 +535,7 @@ var APP_DATE = "30 Nov 2026";
       if (busy || !queue.length) return;
       busy = true;
       var ops = queue; queue = [];
-      call("applyOps", [BILL_ID, ops]).then(function (b) {
+      call("applyOps", [BILL_ID, ops, isOrg ? orgPin : ""]).then(function (b) {
         busy = false;
         if (queue.length) { flush(); return; }
         bill = b; msg = "Saved. Everyone with the link sees it."; renderSafe();
@@ -311,49 +568,67 @@ var APP_DATE = "30 Nov 2026";
         else if (payer && r.per[f.id] > 0) line += " → pay " + payer.name;
         out.push(line);
       });
-      if (r.open) out.push("", r.open + " item(s) still not ticked: " + money(r.openCents));
+      if (r.open) out.push("", r.open + (r.open === 1 ? " line" : " lines") + " not fully ticked yet: " + money(r.openCents));
       out.push("", "Details: " + billUrl(BILL_ID));
       return out.join("\n");
     }
 
-    // ---------- rows: an item's portions sit under a header with the item's full price ----------
-    function itemList() {
-      var rows = [], seen = {};
-      bill.items.forEach(function (it) {
-        if (it.group && !seen[it.group]) {
-          seen[it.group] = true;
-          var parts = bill.items.filter(function (x) { return x.group === it.group; });
-          var allDone = parts.every(isDone);
-          if (!(hideDone && allDone)) rows.push({ head: true, item: it, parts: parts, done: allDone });
-        }
-        if (hideDone && isDone(it)) return;
-        rows.push({ item: it });
-      });
-      return rows;
+    // ---------- one row per receipt line ----------
+    function famPill(it, f, left) {
+      var q = qty_(it.qty), n = (it.claims || {})[f.id] || 0, can = !it.locked && !f.settled;
+      if (!n && !left) return null; // line finished: only the families who had it stay visible
+      var label = (f.settled ? "🔒 " : "") + f.name;
+      if (q === 1) {
+        return el("button", { class: "chip", type: "button", style: fc(f), "aria-pressed": String(n > 0), disabled: !can || (!n && !left),
+          "aria-label": n ? f.name + " had this. Tap to undo" : f.name + ": tap if your family had this",
+          onclick: function () { send({ t: "claim", item: it.id, fam: f.id, d: n ? -1 : 1 }); } }, label);
+      }
+      return el("span", { class: "chip-wrap", style: fc(f) },
+        el("button", { class: "chip" + (n && can ? " has-minus" : ""), type: "button", "aria-pressed": String(n > 0), disabled: !can || !left,
+          "aria-label": f.name + (n ? ", " + n + (n === 1 ? " portion" : " portions") + ". Tap for one more" : ": tap to take a portion"),
+          onclick: function () { send({ t: "claim", item: it.id, fam: f.id, d: 1 }); } }, label, n ? el("span", { class: "cnt", text: "×" + n }) : null),
+        n && can ? el("button", { class: "chip-minus", type: "button", "aria-label": "Give back one portion from " + f.name,
+          onclick: function () { send({ t: "claim", item: it.id, fam: f.id, d: -1 }); } }, "−") : null);
     }
-    function groupHead(row) {
-      var it = row.item, total = row.parts.reduce(function (a, p) { return a + cents(p.amount); }, 0);
-      var left = row.parts.filter(function (p) { return !isDone(p); }).length;
-      return el("div", { class: "group" + (row.done ? " done" : "") },
-        el("div", { class: "item-top" },
-          el("div", null, row.done ? el("span", { class: "tick", text: "✓ " }) : null, el("span", { class: "item-name", text: it.name }), el("span", { class: "qty", text: "×" + row.parts.length }), it.note ? el("div", { class: "note", text: it.note }) : null,
-            el("div", { class: "note", text: left ? left + " of " + row.parts.length + " portions still to tick" : "All portions ticked" })),
-          el("span", { class: "amt", text: money(total) + " total" })));
+    function sharePill(it, sh, left) {
+      var frozen = it.locked || shareFrozen_(bill, sh), q = qty_(it.qty);
+      var members = bill.families.filter(function (f) { return sh.fams[f.id]; });
+      return el("div", { class: "share-pill", role: "group", "aria-label": "Shared portion" },
+        el("span", { class: "share-tag", text: (sh.n > 1 ? sh.n + " portions shared" : "Shared") + (members.length ? " by " + members.length : "") }),
+        bill.families.map(function (f) {
+          var on = !!sh.fams[f.id];
+          return el("button", { class: "mini", type: "button", style: fc(f), "aria-pressed": String(on), disabled: frozen || f.settled,
+            "aria-label": f.name + (on ? " is in this share. Tap to take out" : " is not in this share. Tap to add"),
+            onclick: function () { send({ t: "shareFam", item: it.id, share: sh.id, fam: f.id, on: !on }); } }, f.name);
+        }),
+        q > 1 && !frozen ? el("span", { class: "row", style: "gap:4px" },
+          el("button", { class: "pill-btn", type: "button", disabled: sh.n <= 1, "aria-label": "One portion fewer in this share", onclick: function () { send({ t: "shareN", item: it.id, share: sh.id, d: -1 }); } }, "−"),
+          el("button", { class: "pill-btn", type: "button", disabled: !left, "aria-label": "One more portion in this share", onclick: function () { send({ t: "shareN", item: it.id, share: sh.id, d: 1 }); } }, "+")) : null,
+        !frozen ? el("button", { class: "pill-btn", type: "button", "aria-label": "Remove this shared portion", onclick: function () { send({ t: "unshare", item: it.id, share: sh.id }); } }, "✕") : null);
     }
     function itemRow(it) {
-      var s = splitItem(it), open = !s.sumW;
-      var chips = el("div", { class: "chips" }, bill.families.map(function (f) {
-        var on = !!(it.shares && it.shares[f.id]);
-        return el("button", { class: "chip", type: "button", style: fc(f), "aria-pressed": String(on), onclick: function () { send({ t: "toggle", item: it.id, fam: f.id, on: !on }); } }, f.name);
-      }), bill.families.length > 1 ? el("button", { class: "chip alt", type: "button", onclick: function () { send({ t: "everyone", item: it.id }); } }, "Share with everyone") : null,
-        s.sumW ? el("button", { class: "chip alt", type: "button", onclick: function () { send({ t: "clear", item: it.id }); } }, "Clear") : null);
-      var split = s.sumW
-        ? el("div", { class: "split", text: bill.families.filter(function (f) { return s.map[f.id]; }).map(function (f) { return f.name + " " + money(s.map[f.id]); }).join(" · ") })
-        : el("span", { class: "open-tag", text: "Not ticked yet" });
-      var label = it.of ? "Portion " + it.portion + " of " + it.of : it.name;
-      return el("div", { class: "item" + (open ? " open" : " done") + (it.of ? " portion" : "") },
-        el("div", { class: "item-top" }, el("div", null, open ? null : el("span", { class: "tick", text: "✓ " }), el("span", { class: "item-name", text: label }), !it.of && it.note ? el("div", { class: "note", text: it.note }) : null), el("span", { class: "amt", text: money(cents(it.amount)) })),
-        bill.families.length ? chips : el("div", { class: "note", text: "Add the families above to start ticking." }), bill.families.length ? split : null);
+      var r = itemCosts_(bill, it), q = qty_(it.qty), done = !r.left, base = Math.floor(r.total / q);
+      var info = q > 1
+        ? (r.left ? r.left + " of " + q + " portions left · " + money(base) + " each" : "All " + q + " portions ticked")
+        : (done ? "" : "Not ticked yet");
+      var who = bill.families.filter(function (f) { return r.per[f.id]; }).map(function (f) { return f.name + " " + money(r.per[f.id]); }).join(" · ");
+      var lockCtl = isOrg
+        ? el("button", { class: "lock-btn", type: "button", "aria-pressed": String(!!it.locked), "aria-label": it.locked ? "Unlock this line" : "Lock this line", title: it.locked ? "Unlock" : "Lock", onclick: function () { send({ t: "lockItem", item: it.id, on: !it.locked }); } }, it.locked ? "🔒 Locked" : "Lock")
+        : it.locked ? el("span", { class: "lock-tag", title: "Locked by the organiser", "aria-label": "Locked" }, "🔒") : null;
+      var pills = bill.families.length ? el("div", { class: "chips" },
+        bill.families.map(function (f) { return famPill(it, f, r.left); }),
+        !it.locked && r.left && bill.families.length > 1 ? el("button", { class: "chip share-add", type: "button", "aria-label": "Share a portion of " + it.name + " between families",
+          onclick: function () { send({ t: "share", item: it.id }); } }, "+ Share") : null) : el("div", { class: "note", text: "Add the families above to start ticking." });
+      return el("div", { class: "item" + (done ? " done" : " open") + (it.locked ? " locked" : "") },
+        el("div", { class: "item-top" },
+          el("div", null, done ? el("span", { class: "tick", text: "✓ " }) : null, el("span", { class: "item-name", text: it.name }), q > 1 ? el("span", { class: "qty", text: "×" + q }) : null,
+            it.note ? el("div", { class: "note", text: it.note }) : null),
+          el("div", { class: "item-right" }, el("span", { class: "amt", text: money(r.total) }), lockCtl)),
+        info ? el("div", { class: done ? "sub-info" : "open-tag", text: info }) : null,
+        pills,
+        (it.shares || []).map(function (sh) { return sharePill(it, sh, r.left); }),
+        who ? el("div", { class: "split", text: who }) : null,
+        it.locked ? el("div", { class: "lock-note", text: "🔒 Locked by the organiser" }) : null);
     }
 
     // ---------- sections ----------
@@ -392,11 +667,12 @@ var APP_DATE = "30 Nov 2026";
           el("label", { class: "lbl" }, "Date", el("input", { id: "ed-date", value: bill.date, onchange: function (e) { send({ t: "setBill", date: e.target.value }); } })),
           el("label", { class: "lbl" }, "Receipt total ($)", el("input", { id: "ed-total", inputmode: "decimal", value: String(bill.total), onchange: function (e) { var n = parseFloat(e.target.value); if (!isNaN(n)) send({ t: "setBill", total: n }); } }))));
       var rows = bill.items.map(function (it) {
+        var frozen = itemFrozen_(bill, it);
         return el("div", { class: "grid-item" },
-          el("input", { id: "ed-n-" + it.id, "aria-label": "Item name", value: it.name, onchange: function (e) { send({ t: "setItem", item: it.id, name: e.target.value }); } }),
-          el("span", { class: "muted", style: "font-size:.8rem", text: it.of ? it.portion + " of " + it.of : "1" }),
-          el("input", { id: "ed-a-" + it.id, "aria-label": "Price", inputmode: "decimal", value: Number(it.amount).toFixed(2), onchange: function (e) { var n = parseFloat(e.target.value); if (!isNaN(n)) send({ t: "setItem", item: it.id, amount: n }); } }),
-          el("button", { class: "x", type: "button", "aria-label": "Delete " + it.name, onclick: function () { send({ t: "deleteItem", item: it.id }); } }, "✕"));
+          el("input", { id: "ed-n-" + it.id, "aria-label": "Item name", value: it.name, onchange: function (e) { send({ t: "setItemName", item: it.id, name: e.target.value }); } }),
+          el("input", { id: "ed-q-" + it.id, "aria-label": "Quantity", inputmode: "numeric", value: String(it.qty), disabled: frozen, onchange: function (e) { var n = parseInt(e.target.value, 10); if (n > 0) send({ t: "setItem", item: it.id, qty: n }); } }),
+          el("input", { id: "ed-a-" + it.id, "aria-label": "Price", inputmode: "decimal", value: Number(it.amount).toFixed(2), disabled: frozen, onchange: function (e) { var n = parseFloat(e.target.value); if (!isNaN(n)) send({ t: "setItem", item: it.id, amount: n }); } }),
+          el("button", { class: "x", type: "button", disabled: frozen, "aria-label": "Delete " + it.name, onclick: function () { send({ t: "deleteItem", item: it.id }); } }, frozen ? "🔒" : "✕"));
       });
       var nn = el("input", { id: "ed-new-n", placeholder: "New item" }), nq = el("input", { id: "ed-new-q", value: "1", inputmode: "numeric", "aria-label": "Quantity" }), na = el("input", { id: "ed-new-a", placeholder: "0.00", inputmode: "decimal", "aria-label": "Line price" });
       var items = el("fieldset", null, el("legend", { text: "Items · name, qty, price" }), rows,
@@ -405,7 +681,7 @@ var APP_DATE = "30 Nov 2026";
           if (!n || isNaN(a)) { nn.focus(); return; }
           send({ t: "addItem", name: n, qty: q, amount: a });
         } }, "+")),
-        el("p", { class: "muted", style: "font-size:.8rem", text: "For a new item, type the price for all units together; a quantity above 1 makes one line per portion." }));
+        el("p", { class: "muted", style: "font-size:.8rem", text: "Type the price for all units together. Locked lines, and lines a settled family is part of, can't change price or quantity." }));
       var clearRow = confirmClear
         ? el("div", { class: "row" }, el("span", { text: "Remove all items from this bill? Families stay." }),
             el("button", { class: "btn danger", type: "button", onclick: function () { confirmClear = false; send({ t: "clearItems" }); } }, "Yes, remove all items"),
@@ -452,16 +728,18 @@ var APP_DATE = "30 Nov 2026";
 
       var fams = el("section", { class: "fams", "aria-label": "Each family's share" }, bill.families.map(function (f) {
         var sub = payer && f.id === payer.id ? "Paid the bill" : (payer && r.per[f.id] ? "Pays " + payer.name : "Nothing ticked yet");
-        return el("div", { class: "fam", style: fc(f) }, el("span", { class: "nm", text: f.name }), el("span", { class: "amt", text: money(r.per[f.id]) }), el("span", { class: "sub", text: sub }));
+        return el("div", { class: "fam" + (f.settled ? " paid" : ""), style: fc(f) }, el("span", { class: "nm", text: (f.settled ? "🔒 " : "") + f.name }), el("span", { class: "amt", text: money(r.per[f.id]) }),
+          el("span", { class: "sub", text: sub }), f.settled ? el("span", { class: "paid-tag", text: "✓ Settled" }) : null,
+          isOrg ? el("button", { class: "btn", type: "button", onclick: function () { send({ t: "settle", fam: f.id, on: !f.settled }); } }, f.settled ? "Undo settled" : "Mark settled") : null);
       }));
 
       var items = el("section", { class: "items", "aria-labelledby": "items-h" },
         el("div", { class: "items-head" }, el("h2", { id: "items-h", text: "Who had what" }),
           el("div", { class: "row" },
-            el("button", { class: "btn", type: "button", "aria-pressed": String(hideDone), onclick: function () { hideDone = !hideDone; store("split-hide", hideDone ? "1" : "0"); render(); } }, hideDone ? "Show ticked" : "Hide ticked"),
+            el("button", { class: "btn", type: "button", "aria-pressed": String(hideDone), onclick: function () { hideDone = !hideDone; store("split-hide", hideDone ? "1" : "0"); render(); } }, hideDone ? "Show finished lines" : "Hide finished lines"),
             el("button", { class: "btn", type: "button", "aria-expanded": String(editMode), onclick: function () { editMode = !editMode; confirmClear = false; render(); } }, editMode ? "Close editing" : "Edit bill or items")),
-          el("span", { class: "muted", style: "font-size:.82rem;flex-basis:100%", text: "Tap a family to tick a line. Tap two or more families to split it. Items with several portions get one line per portion." })),
-        itemList().map(function (row) { return row.head ? groupHead(row) : itemRow(row.item); }),
+          el("span", { class: "muted", style: "font-size:.82rem;flex-basis:100%", text: "Tap your family's name on each dish you had. Had two? Tap again (− gives one back). Shared a dish? Tap + Share: everyone is in, tap a name to take them out." })),
+        bill.items.filter(function (it) { return !(hideDone && isDone_(it)); }).map(itemRow),
         bill.items.length ? null : el("div", { class: "item" }, el("span", { class: "muted", text: "No items yet. Use “Edit bill or items” to add them." })));
 
       var cards = el("section", { class: "cards", "aria-labelledby": "bd-h" }, el("h2", { id: "bd-h", text: "Each family's breakdown" }), bill.families.map(function (f) {
@@ -470,12 +748,40 @@ var APP_DATE = "30 Nov 2026";
         return el("article", { class: "card", style: fc(f) },
           el("div", { class: "card-top" }, el("h2", { text: f.name }), el("span", { class: "amt", text: money(r.per[f.id]) })),
           owe ? el("div", { class: "owes", text: owe }) : null,
-          ls.length ? el("div", { class: "lines" }, ls.map(function (l) { return el("div", { class: "line" }, el("span", { text: l.item.name + " (" + shareLabel(l) + ")" }), el("span", { class: "amt", text: money(l.c) })); })) : el("div", { class: "muted", style: "font-size:.88rem", text: "No items ticked yet." }));
+          ls.length ? el("div", { class: "lines" }, ls.map(function (l) { return el("div", { class: "line" }, el("span", { text: l.item.name + " (" + l.label + ")" }), el("span", { class: "amt", text: money(l.c) })); })) : el("div", { class: "muted", style: "font-size:.88rem", text: "No items ticked yet." }));
       }));
 
-      app.replaceChildren(head, fams, sharePanel(r), copyBox ? fallbackBox(copyBox) : null, familiesPanel(), editMode ? editPanel() : null, items, cards, summaryBox(r, payer));
+      app.replaceChildren(head, isOrg ? orgBar() : null, fams, sharePanel(r), copyBox ? fallbackBox(copyBox) : null, familiesPanel(), editMode ? editPanel() : null, items, cards, summaryBox(r, payer), orgSignIn());
     }
 
+    // ---------- organiser on the bill page ----------
+    function orgBar() {
+      return el("div", { class: "org-bar", role: "status" }, el("span", { text: "Organiser mode: “Lock” freezes a line, “Mark settled” freezes what a family owes. Tap again to undo." }),
+        el("button", { class: "btn", type: "button", onclick: function () { isOrg = false; orgPin = ""; store("split-pin", null); render(); } }, "Sign out"));
+    }
+    function orgSignIn() {
+      if (isOrg) return null;
+      if (!showPin) return el("div", { class: "row", style: "justify-content:center" }, el("button", { class: "btn", type: "button", onclick: function () { showPin = true; pinMsg = ""; render(); var i = document.getElementById("bpin"); if (i) i.focus(); } }, "Organiser: lock lines or mark settled"));
+      var input, go = function () { var p = input.value.trim(); if (!p) { input.focus(); return; } checkOrg(p, false); };
+      input = el("input", { id: "bpin", type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Organiser PIN", onkeydown: function (e) { if (e.key === "Enter") go(); } });
+      return el("section", { class: "panel", "aria-label": "Organiser sign-in" },
+        el("div", { class: "row" }, el("div", { class: "grow" }, input),
+          el("button", { class: "btn primary", type: "button", disabled: checking, onclick: go }, "Sign in"),
+          el("button", { class: "btn", type: "button", onclick: function () { showPin = false; render(); } }, "Cancel")),
+        checking ? spinner("Checking the PIN…", true) : null,
+        pinMsg ? el("p", { class: "notice bad", text: pinMsg }) : null);
+    }
+    function checkOrg(p, quiet) {
+      checking = true; pinMsg = ""; if (!quiet && bill) render();
+      call("isOrganiser", [p]).then(function (ok) {
+        checking = false;
+        if (ok) { isOrg = true; orgPin = p; showPin = false; store("split-pin", p); }
+        else { store("split-pin", null); if (!quiet) pinMsg = "Wrong organiser PIN."; }
+        if (bill) render();
+      }, function (e) { checking = false; if (!quiet) pinMsg = errText(e); if (bill) render(); });
+    }
+
+    if (orgPin) checkOrg(orgPin, true);
     call("getBill", [BILL_ID, null]).then(function (b) {
       bill = b; render();
       setInterval(function () { if (!document.hidden) refresh(false); }, 4000);
