@@ -110,7 +110,10 @@ button:disabled { cursor: default }
 .fam.paid { border-top-style: double }
 .paid-tag { font: 600 0.75rem var(--mono); color: var(--good) }
 .fam .btn { min-height: 32px; padding: 4px 10px; font-size: 0.8rem; justify-self: start; margin-top: 4px }
-.org-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 0.85rem; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn) }
+.org-top { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: -12px }
+.org-pill { border: 1.5px solid var(--accent); background: transparent; color: var(--accent); border-radius: 999px; padding: 4px 16px; font-weight: 600; font-size: .88rem; min-height: 34px }
+.org-pill.on { background: var(--accent); color: var(--accent-ink) }
+.org-out { border: 0; background: transparent; color: var(--muted); font-size: .82rem; text-decoration: underline; padding: 4px 2px }
 .open-tag { font: 500 0.7rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--warn) }
 
 .cards { display: grid; gap: 12px }
@@ -448,7 +451,7 @@ var BILL_ID = (function () { var m = /[?&]bill=([a-z0-9]{6,20})(?:&|$)/.exec(loc
 var APP_URL = "https://split.aisquad.com.au/";
 var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZkNmaQfOzqhf_ojH4vw4UKqUqdcli_CzTL-VNIHVaXd/exec";
 // Release shown on the home page. Bump it with every release; it matches the Apps Script deployment version.
-var APP_VERSION = "9";
+var APP_VERSION = "10";
 var APP_DATE = "1 Dec 2026";
 (function () {
   var app = document.getElementById("app");
@@ -493,6 +496,11 @@ var APP_DATE = "1 Dec 2026";
   function spinner(text, small) { return el("div", { class: "loading" + (small ? " small" : ""), role: "status" }, el("span", { class: "spinner", "aria-hidden": "true" }), el("span", { text: text })); }
   // Redraw the page; sections that are switched off (null) are left out rather than printed.
   function show() { app.replaceChildren.apply(app, [].slice.call(arguments).filter(function (x) { return x != null && x !== false; })); }
+  function orgTop(on, open, out) {
+    return el("div", { class: "org-top" },
+      on ? el("span", { class: "org-pill on", text: "Organiser ✓" }) : el("button", { class: "org-pill", type: "button", onclick: open }, "Organiser"),
+      on ? el("button", { class: "org-out", type: "button", onclick: out }, "Sign out") : null);
+  }
   function errText(e) { return String(e && e.message ? e.message : e).replace(/^(Exception|Error):\s*/, ""); }
   function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
   function stored(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -752,17 +760,14 @@ var APP_DATE = "1 Dec 2026";
           ls.length ? el("div", { class: "lines" }, ls.map(function (l) { return el("div", { class: "line" }, el("span", { text: l.item.name + " (" + l.label + ")" }), el("span", { class: "amt", text: money(l.c) })); })) : el("div", { class: "muted", style: "font-size:.88rem", text: "No items ticked yet." }));
       }));
 
-      show(head, isOrg ? orgBar() : null, fams, sharePanel(r), copyBox ? fallbackBox(copyBox) : null, familiesPanel(), editMode ? editPanel() : null, items, cards, summaryBox(r, payer), orgSignIn());
+      show(orgSignIn(), head, fams, sharePanel(r), copyBox ? fallbackBox(copyBox) : null, familiesPanel(), editMode ? editPanel() : null, items, cards, summaryBox(r, payer));
     }
 
     // ---------- organiser on the bill page ----------
-    function orgBar() {
-      return el("div", { class: "org-bar", role: "status" }, el("span", { text: "Organiser mode: “Lock” freezes a line, “Mark settled” freezes what a family owes. Tap again to undo." }),
-        el("button", { class: "btn", type: "button", onclick: function () { isOrg = false; orgPin = ""; store("split-pin", null); render(); } }, "Sign out"));
-    }
     function orgSignIn() {
-      if (isOrg) return null;
-      if (!showPin) return el("div", { class: "row", style: "justify-content:center" }, el("button", { class: "btn", type: "button", onclick: function () { showPin = true; pinMsg = ""; render(); var i = document.getElementById("bpin"); if (i) i.focus(); } }, "Organiser: lock lines or mark settled"));
+      if (isOrg || !showPin) return orgTop(isOrg,
+        function () { showPin = true; pinMsg = ""; render(); var i = document.getElementById("bpin"); if (i) i.focus(); },
+        function () { isOrg = false; orgPin = ""; store("split-pin", null); render(); });
       var input, go = function () { var p = input.value.trim(); if (!p) { input.focus(); return; } checkOrg(p, false); };
       input = el("input", { id: "bpin", type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Organiser PIN", onkeydown: function (e) { if (e.key === "Enter") go(); } });
       return el("section", { class: "panel", "aria-label": "Organiser sign-in" },
@@ -909,21 +914,19 @@ var APP_DATE = "1 Dec 2026";
       if (!organiser) {
         var orgPanel;
         if (!showPin) {
-          orgPanel = el("div", { class: "row", style: "justify-content:center" },
-            el("button", { class: "btn", type: "button", onclick: function () { showPin = true; pinMsg = ""; render(); var i = document.getElementById("pin"); if (i) i.focus(); } }, "Organiser: load a new receipt"));
+          orgPanel = orgTop(false, function () { showPin = true; pinMsg = ""; render(); var i = document.getElementById("pin"); if (i) i.focus(); });
         } else {
           var pinInput;
           var go = function () { var p = pinInput.value.trim(); if (!p) { pinInput.focus(); return; } signIn(p, false); };
           pinInput = el("input", { id: "pin", type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Organiser PIN", onkeydown: function (e) { if (e.key === "Enter") go(); } });
           orgPanel = el("section", { class: "panel", "aria-label": "Organiser sign-in" },
-            el("p", { class: "muted", style: "font-size:.88rem", text: "Only for the person loading receipts. Families don't need a PIN." }),
             el("div", { class: "row" }, el("div", { class: "grow" }, pinInput),
               el("button", { class: "btn primary", type: "button", disabled: checking, onclick: go }, checking ? "Checking…" : "Sign in"),
               el("button", { class: "btn", type: "button", onclick: function () { showPin = false; pinMsg = ""; render(); } }, "Cancel")),
             checking ? spinner("Checking the PIN…", true) : null,
             pinMsg ? el("p", { class: "notice bad", text: pinMsg }) : null);
         }
-        show(head, list, orgPanel, footer());
+        show(orgPanel, head, list, footer());
         return;
       }
 
@@ -946,8 +949,7 @@ var APP_DATE = "1 Dec 2026";
       }
 
       var newBill = el("section", { class: "panel", "aria-labelledby": "new-h" },
-        el("div", { class: "row", style: "justify-content:space-between" }, el("h2", { id: "new-h", text: "New bill" }),
-          el("button", { class: "btn", type: "button", onclick: signOut }, "Sign out organiser")),
+        el("h2", { id: "new-h", text: "New bill" }),
         el("label", { class: "lbl" }, "Families at the table (comma separated, change any time later)",
           el("input", { id: "fams", value: famText, placeholder: "Daniel, Iman, Siyavash", oninput: function (e) { famText = e.target.value; } })),
         drop,
@@ -955,7 +957,7 @@ var APP_DATE = "1 Dec 2026";
         reading ? progressBox() : working && homeMsg ? spinner(homeMsg, true) : homeMsg ? el("p", { class: "notice", text: homeMsg }) : null,
         createdCard, copyBox ? fallbackBox(copyBox) : null);
 
-      show(head, newBill, list, footer());
+      show(orgTop(true, null, signOut), head, newBill, list, footer());
     }
     render();
     load();
