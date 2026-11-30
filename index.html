@@ -302,15 +302,17 @@ function billSettled_(b) {
 
 // ---------- changes ----------
 
-var ORGANISER_OPS = { lockItem: 1, settle: 1 };
+/** Everyone can tick and untick: take or give back portions and shape shares. Everything else is the organiser's (PIN). */
+var PUBLIC_OPS = { claim: 1, share: 1, shareFam: 1, shareN: 1, unshare: 1 };
+function organiserOnly_(t) { return !PUBLIC_OPS[t]; }
 
-/** Applies one change. Anything not allowed (locked line, settled family, no portions left) is ignored. */
+/** Applies one change. Anything not allowed (not the organiser, locked line, settled family, no portions left) is ignored. */
 function applyOp_(b, op, isOrg) {
   var it = op.item ? find_(b.items, op.item) : null;
   var fam = op.fam ? find_(b.families, op.fam) : null;
   var sh = it && op.share ? find_(it.shares || [], op.share) : null;
   var name;
-  if (ORGANISER_OPS[op.t] && !isOrg) return;
+  if (organiserOnly_(op.t) && !isOrg) return;
   if (it && it.locked && op.t !== 'lockItem' && op.t !== 'setItemName') return;
   switch (op.t) {
     case 'claim': // d: +1 takes a portion for this family, -1 gives one back
@@ -461,7 +463,7 @@ var BILL_ID = (function () { var m = /[?&]bill=([a-z0-9]{6,20})(?:&|$)/.exec(loc
 var APP_URL = "https://split.aisquad.com.au/";
 var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZkNmaQfOzqhf_ojH4vw4UKqUqdcli_CzTL-VNIHVaXd/exec";
 // Release shown on the home page. Bump it with every release; it matches the Apps Script deployment version.
-var APP_VERSION = "11";
+var APP_VERSION = "12";
 var APP_DATE = "1 Dec 2026";
 (function () {
   var app = document.getElementById("app");
@@ -542,7 +544,7 @@ var APP_DATE = "1 Dec 2026";
     // ---------- saving: changes go to the server in small batches ----------
     // The same rule the server uses (Logic.gs) runs here first, so a tap shows at once.
     function send(op) {
-      if (ORGANISER_OPS[op.t] && !isOrg) return;
+      if (organiserOnly_(op.t) && !isOrg) return;
       if (op.t === "addFamily" || op.t === "addItem") op.id = (op.t === "addFamily" ? "f" : "i") + newId_().slice(0, 6);
       applyOp_(bill, op, isOrg);
       queue.push(op);
@@ -638,7 +640,7 @@ var APP_DATE = "1 Dec 2026";
       var pills = bill.families.length ? el("div", { class: "chips" },
         bill.families.map(function (f) { return famPill(it, f, r.left); }),
         !it.locked && r.left && bill.families.length > 1 ? el("button", { class: "chip share-add", type: "button", "aria-label": "Share a portion of " + it.name + " between families",
-          onclick: function () { send({ t: "share", item: it.id }); } }, "+ Share") : null) : el("div", { class: "note", text: "Add the families above to start ticking." });
+          onclick: function () { send({ t: "share", item: it.id }); } }, "+ Share") : null) : el("div", { class: "note", text: isOrg ? "Add the families above to start ticking." : "The organiser hasn't added the families yet." });
       return el("div", { class: "item" + (done ? " done" : " open") + (it.locked ? " locked" : "") },
         el("div", { class: "item-top" },
           el("div", null, done ? el("span", { class: "tick", text: "✓ " }) : null, el("span", { class: "item-name", text: it.name }), q > 1 ? el("span", { class: "qty", text: "×" + q }) : null,
@@ -733,7 +735,7 @@ var APP_DATE = "1 Dec 2026";
       var payer = fam(bill.payer);
       var pct = r.receipt ? Math.min(100, Math.round(r.assigned / r.receipt * 100)) : 0;
       var status;
-      if (r.itemsTotal !== r.receipt) status = el("div", { class: "status bad", role: "status" }, "Items add up to " + money(r.itemsTotal) + " but the receipt says " + money(r.receipt) + ". Check the prices under “Edit bill or items”.");
+      if (r.itemsTotal !== r.receipt) status = el("div", { class: "status bad", role: "status" }, "Items add up to " + money(r.itemsTotal) + " but the receipt says " + money(r.receipt) + (isOrg ? ". Check the prices under “Edit bill or items”." : ". The organiser needs to check the prices."));
       else if (r.open) status = el("div", { class: "status warn", role: "status" }, r.open + (r.open === 1 ? " line" : " lines") + " still to tick · " + money(r.openCents) + " not assigned");
       else status = el("div", { class: "status good", role: "status" }, "Everything ticked · shares add up to " + money(r.receipt));
 
@@ -756,7 +758,7 @@ var APP_DATE = "1 Dec 2026";
         el("div", { class: "items-head" }, el("h2", { id: "items-h", text: "Who had what" }),
           el("div", { class: "row" },
             el("button", { class: "btn", type: "button", "aria-pressed": String(hideDone), onclick: function () { hideDone = !hideDone; store("split-hide", hideDone ? "1" : "0"); render(); } }, hideDone ? "Show finished lines" : "Hide finished lines"),
-            el("button", { class: "btn", type: "button", "aria-expanded": String(editMode), onclick: function () { editMode = !editMode; confirmClear = false; render(); } }, editMode ? "Close editing" : "Edit bill or items")),
+            isOrg ? el("button", { class: "btn", type: "button", "aria-expanded": String(editMode), onclick: function () { editMode = !editMode; confirmClear = false; render(); } }, editMode ? "Close editing" : "Edit bill or items") : null),
           el("span", { class: "muted", style: "font-size:.82rem;flex-basis:100%", text: "Tap your family's name on each dish you had. Had two? Tap again (− gives one back). Shared a dish? Tap + Share: everyone is in, tap a name to take them out." })),
         bill.items.filter(function (it) { return !(hideDone && isDone_(it)); }).map(itemRow),
         bill.items.length ? null : el("div", { class: "item" }, el("span", { class: "muted", text: "No items yet. Use “Edit bill or items” to add them." })));
@@ -770,14 +772,15 @@ var APP_DATE = "1 Dec 2026";
           ls.length ? el("div", { class: "lines" }, ls.map(function (l) { return el("div", { class: "line" }, el("span", { text: l.item.name + " (" + l.label + ")" }), el("span", { class: "amt", text: money(l.c) })); })) : el("div", { class: "muted", style: "font-size:.88rem", text: "No items ticked yet." }));
       }));
 
-      show(orgSignIn(), head, fams, sharePanel(r), copyBox ? fallbackBox(copyBox) : null, familiesPanel(), editMode ? editPanel() : null, items, cards, summaryBox(r, payer));
+      // Families only tick and untick. Sharing the link, families, editing and removing items are the organiser's.
+      show(orgSignIn(), head, fams, isOrg ? sharePanel(r) : null, isOrg && copyBox ? fallbackBox(copyBox) : null, isOrg ? familiesPanel() : null, isOrg && editMode ? editPanel() : null, items, cards, summaryBox(r, payer));
     }
 
     // ---------- organiser on the bill page ----------
     function orgSignIn() {
       if (isOrg || !showPin) return orgTop(isOrg,
         function () { showPin = true; pinMsg = ""; render(); var i = document.getElementById("bpin"); if (i) i.focus(); },
-        function () { isOrg = false; orgPin = ""; store("split-pin", null); render(); });
+        function () { isOrg = false; orgPin = ""; editMode = false; confirmClear = false; copyBox = null; store("split-pin", null); render(); });
       var input, go = function () { var p = input.value.trim(); if (!p) { input.focus(); return; } checkOrg(p, false); };
       input = el("input", { id: "bpin", type: "password", inputmode: "numeric", autocomplete: "current-password", placeholder: "Organiser PIN", onkeydown: function (e) { if (e.key === "Enter") go(); } });
       return el("section", { class: "panel", "aria-label": "Organiser sign-in" },
