@@ -17,12 +17,13 @@
   --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
   --blue: #2563eb; --blue-soft: rgba(37, 99, 235, .18);
+  --rule: #1d2320; --done-a: #ececec; --done-b: #dcdcdc;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root {
   --bg: #131614; --surface: #1c211e; --ink: #e8ece9; --muted: #9aa59f; --line: #2e3531;
   --accent: #6cc49a; --accent-ink: #0f1a14; --warn: #f0b45a; --warn-bg: #3a2c14; --good: #7fd6a6; --good-bg: #183324; --bad: #ff8a80; --bad-bg: #3d1a17;
-  --f0: #6cc49a; --f1: #f08a6e; --f2: #8fb0ff; --f3: #e7b54d; --f4: #c99be3; --f5: #5fd0d8; --f6: #f08cc0; --f7: #b5d67a; --blue: #60a5fa; --blue-soft: rgba(96, 165, 250, .2); color-scheme: dark } }
+  --f0: #6cc49a; --f1: #f08a6e; --f2: #8fb0ff; --f3: #e7b54d; --f4: #c99be3; --f5: #5fd0d8; --f6: #f08cc0; --f7: #b5d67a; --blue: #60a5fa; --blue-soft: rgba(96, 165, 250, .2); --rule: #8a948e; --done-a: #262b28; --done-b: #323833; color-scheme: dark } }
 * { box-sizing: border-box }
 html, body { margin: 0 }
 body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
@@ -65,11 +66,13 @@ button:disabled { cursor: default }
 .panel input, .panel select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; min-width: 0; width: 100% }
 
 .items { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
-.items-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px dashed var(--line); flex-wrap: wrap }
-.item { padding: 12px 16px; border-bottom: 1px dashed var(--line); display: grid; gap: 8px; border-left: 4px solid transparent }
+.items-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 3px solid var(--rule); flex-wrap: wrap }
+/* Lines: a thick dark rule between them. Still to tick = white; finished = grey, alternating lighter and darker. */
+.item { padding: 12px 16px; border-bottom: 3px solid var(--rule); display: grid; gap: 8px; border-left: 4px solid transparent; background: var(--surface) }
 .item:last-child { border-bottom: 0 }
 .item.open { border-left-color: var(--warn) }
-.item.done { background: color-mix(in srgb, var(--line) 40%, var(--surface)) }
+.item.done { background: var(--done-a) }
+.item.done.alt { background: var(--done-b) }
 .item.done .item-name, .item.done .amt, .group.done .item-name, .group.done .amt { color: var(--muted) }
 .item.done .chip:not([aria-pressed="true"]) { opacity: .45 }
 .group { padding: 12px 16px 6px; border-bottom: 1px dashed var(--line); display: grid; gap: 2px }
@@ -106,7 +109,6 @@ button:disabled { cursor: default }
 .lock-btn[aria-pressed="true"] { background: var(--warn-bg); border-color: var(--warn) }
 .lock-tag { font-size: 0.95rem }
 .lock-note { font-size: 0.8rem; color: var(--warn); font-weight: 500 }
-.item.locked { background: color-mix(in srgb, var(--warn-bg) 35%, var(--surface)) }
 .fam.paid { border-top-style: double }
 .paid-tag { font: 600 0.75rem var(--mono); color: var(--good) }
 .fam .btn { min-height: 32px; padding: 4px 10px; font-size: 0.8rem; justify-self: start; margin-top: 4px }
@@ -463,7 +465,7 @@ var BILL_ID = (function () { var m = /[?&]bill=([a-z0-9]{6,20})(?:&|$)/.exec(loc
 var APP_URL = "https://split.aisquad.com.au/";
 var API_URL = "https://script.google.com/macros/s/AKfycbxC-8OWfMLGIIm2bSwdwSKikZkNmaQfOzqhf_ojH4vw4UKqUqdcli_CzTL-VNIHVaXd/exec";
 // Release shown on the home page. Bump it with every release; it matches the Apps Script deployment version.
-var APP_VERSION = "12";
+var APP_VERSION = "13";
 var APP_DATE = "1 Dec 2026";
 (function () {
   var app = document.getElementById("app");
@@ -628,7 +630,7 @@ var APP_DATE = "1 Dec 2026";
           el("button", { class: "pill-btn", type: "button", disabled: !left, "aria-label": "One more portion in this share", onclick: function () { send({ t: "shareN", item: it.id, share: sh.id, d: 1 }); } }, "+")) : null,
         !frozen ? el("button", { class: "pill-btn", type: "button", "aria-label": "Remove this shared portion", onclick: function () { send({ t: "unshare", item: it.id, share: sh.id }); } }, "✕") : null);
     }
-    function itemRow(it) {
+    function itemRow(it, i) {
       var r = itemCosts_(bill, it), q = qty_(it.qty), done = !r.left, base = Math.floor(r.total / q);
       var info = q > 1
         ? (r.left ? r.left + " of " + q + " portions left · " + money(base) + " each" : "All " + q + " portions ticked")
@@ -641,7 +643,7 @@ var APP_DATE = "1 Dec 2026";
         bill.families.map(function (f) { return famPill(it, f, r.left); }),
         !it.locked && r.left && bill.families.length > 1 ? el("button", { class: "chip share-add", type: "button", "aria-label": "Share a portion of " + it.name + " between families",
           onclick: function () { send({ t: "share", item: it.id }); } }, "+ Share") : null) : el("div", { class: "note", text: isOrg ? "Add the families above to start ticking." : "The organiser hasn't added the families yet." });
-      return el("div", { class: "item" + (done ? " done" : " open") + (it.locked ? " locked" : "") },
+      return el("div", { class: "item" + (done ? " done" : " open") + (i % 2 ? " alt" : "") + (it.locked ? " locked" : "") },
         el("div", { class: "item-top" },
           el("div", null, done ? el("span", { class: "tick", text: "✓ " }) : null, el("span", { class: "item-name", text: it.name }), q > 1 ? el("span", { class: "qty", text: "×" + q }) : null,
             it.note ? el("div", { class: "note", text: it.note }) : null),
@@ -760,7 +762,7 @@ var APP_DATE = "1 Dec 2026";
             el("button", { class: "btn", type: "button", "aria-pressed": String(hideDone), onclick: function () { hideDone = !hideDone; store("split-hide", hideDone ? "1" : "0"); render(); } }, hideDone ? "Show finished lines" : "Hide finished lines"),
             isOrg ? el("button", { class: "btn", type: "button", "aria-expanded": String(editMode), onclick: function () { editMode = !editMode; confirmClear = false; render(); } }, editMode ? "Close editing" : "Edit bill or items") : null),
           el("span", { class: "muted", style: "font-size:.82rem;flex-basis:100%", text: "Tap your family's name on each dish you had. Had two? Tap again (− gives one back). Shared a dish? Tap + Share: everyone is in, tap a name to take them out." })),
-        bill.items.filter(function (it) { return !(hideDone && isDone_(it)); }).map(itemRow),
+        bill.items.filter(function (it) { return !(hideDone && isDone_(it)); }).map(function (it, i) { return itemRow(it, i); }),
         bill.items.length ? null : el("div", { class: "item" }, el("span", { class: "muted", text: "No items yet. Use “Edit bill or items” to add them." })));
 
       var cards = el("section", { class: "cards", "aria-labelledby": "bd-h" }, el("h2", { id: "bd-h", text: "Each family's breakdown" }), bill.families.map(function (f) {
